@@ -3,6 +3,9 @@ package fullclanker.alchemist.domain.port.out;
 import jakarta.persistence.EntityManager;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
+import fullclanker.alchemist.domain.model.Role;
+import fullclanker.alchemist.domain.model.User;
+import fullclanker.alchemist.domain.model.UserItem;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -28,6 +31,82 @@ class RecipeRepositoryTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private UserItemRepository userItems;
+
+	@Test
+	void ownedRecipesKeepOnlyRecipesWhoseInputsAndResultAreAllOwned() {
+		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
+		Item fire = saveItem("fire");
+		Item water = saveItem("water");
+		Item steam = saveItem("steam");
+		Item notOwned = saveItem("not owned");
+		owns(alice, fire, water, steam);
+		Recipe owned = recipes.saveAndFlush(new Recipe(fire, water, steam));
+		recipes.saveAndFlush(new Recipe(notOwned, water, steam));
+		recipes.saveAndFlush(new Recipe(fire, notOwned, steam));
+		recipes.saveAndFlush(new Recipe(fire, fire, notOwned));
+		entityManager.clear();
+
+		assertThat(recipes.findAllOwnedBy("alice"))
+				.extracting(Recipe::getId)
+				.containsExactly(owned.getId());
+	}
+
+	@Test
+	void ownedRecipesAreOrderedById() {
+		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
+		Item fire = saveItem("fire");
+		Item water = saveItem("water");
+		owns(alice, fire, water);
+		Recipe first = recipes.saveAndFlush(new Recipe(water, water, fire));
+		Recipe second = recipes.saveAndFlush(new Recipe(fire, fire, water));
+		entityManager.clear();
+
+		assertThat(recipes.findAllOwnedBy("alice"))
+				.extracting(Recipe::getId)
+				.containsExactly(first.getId(), second.getId());
+	}
+
+	@Test
+	void recipesInvolvingAnItemListThoseThatMakeItFirstThenThoseThatUseItEachById() {
+		Item fire = saveItem("fire");
+		Item water = saveItem("water");
+		Item steam = saveItem("steam");
+		Item cloud = saveItem("cloud");
+		Item rain = saveItem("rain");
+		Recipe usesFirst = recipes.saveAndFlush(new Recipe(steam, water, cloud));
+		Recipe makesFirst = recipes.saveAndFlush(new Recipe(fire, water, steam));
+		Recipe usesSecond = recipes.saveAndFlush(new Recipe(steam, steam, rain));
+		Recipe makesSecond = recipes.saveAndFlush(new Recipe(fire, fire, steam));
+		recipes.saveAndFlush(new Recipe(water, water, rain));
+		entityManager.clear();
+
+		assertThat(recipes.findAllInvolving(steam.getId()))
+				.extracting(Recipe::getId)
+				.containsExactly(makesFirst.getId(), makesSecond.getId(), usesFirst.getId(), usesSecond.getId());
+	}
+
+	@Test
+	void ownedRecipesInvolvingAnItemKeepOnlyFullyOwnedRecipes() {
+		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
+		Item fire = saveItem("fire");
+		Item water = saveItem("water");
+		Item steam = saveItem("steam");
+		Item cloud = saveItem("cloud");
+		owns(alice, fire, water, steam);
+		Recipe owned = recipes.saveAndFlush(new Recipe(fire, water, steam));
+		recipes.saveAndFlush(new Recipe(steam, water, cloud));
+		entityManager.clear();
+
+		assertThat(recipes.findAllOwnedByInvolving("alice", steam.getId()))
+				.extracting(Recipe::getId)
+				.containsExactly(owned.getId());
+	}
 
 	@Test
 	void recipeCanBeFoundByIngredientPair() {
@@ -103,6 +182,12 @@ class RecipeRepositoryTest {
 
 	private Item saveItem(String name) {
 		return items.saveAndFlush(new Item(name, null, Set.of()));
+	}
+
+	private void owns(User user, Item... owned) {
+		for (Item item : owned) {
+			userItems.saveAndFlush(new UserItem(user, item));
+		}
 	}
 
 }

@@ -48,7 +48,8 @@ alchemist-service/            hexagonal
     ├── domain/
     │   ├── model/            Item, Tag, Recipe, User (JPA entities)
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest (records), Password (constraint)
+    │   │                     Credentials, UserDto, ChatRequest (records), Password (constraint),
+    │   │                     Scope (enum: mine or all)
     │   ├── exception/        ItemGenerationException, ItemNotFoundException,
     │   │                     AiServiceUnavailableException, UsernameTakenException
     │   └── port/

@@ -1,6 +1,7 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.port.in.FindItems;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -27,24 +28,29 @@ public class ItemController {
 	@GetMapping("/items")
 	public List<ItemDto> findAll(
 			@AuthenticationPrincipal UserDetails user,
+			@RequestParam(name = "scope", required = false) String scope,
 			@RequestParam(name = "tag", required = false)
 			@Size(min = 1)
 			List<@NotBlank @Size(max = 30) String> tags,
 			HttpServletRequest request) {
 		rejectArrayParameter(request);
+		Scope parsedScope = Scope.from(scope);
 		if (tags == null) {
-			return findItems.findAll(user.getUsername());
+			return findItems.findAll(user.getUsername(), parsedScope);
 		}
 		validateRawTags(request.getParameterValues("tag"));
 		List<String> normalizedTags = tags.stream()
 				.map(String::trim)
 				.toList();
-		return findItems.findByTags(user.getUsername(), normalizedTags);
+		return findItems.findByTags(user.getUsername(), parsedScope, normalizedTags);
 	}
 
 	private static void rejectArrayParameter(HttpServletRequest request) {
 		if (request.getParameterValues("tag[]") != null) {
 			throw new IllegalArgumentException("Tag fields must be valid");
+		}
+		if (request.getParameterValues("scope[]") != null) {
+			throw new IllegalArgumentException("Scope must be mine or all");
 		}
 	}
 
