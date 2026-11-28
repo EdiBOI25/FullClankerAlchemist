@@ -130,6 +130,139 @@ class RecipeControllerTest {
 				.hasContentType("application/problem+json");
 	}
 
+	@Test
+	void filterByItemWithScopeAllListsRecipesThatMakeItBeforeRecipesThatUseIt() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		Item cloud = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("cloud", "☁️", Set.of()));
+		recipes.saveAndFlush(new Recipe(steam, earth, cloud));
+		recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "all").param("item", "steam"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam", "cloud");
+	}
+
+	@Test
+	void filterByItemWithScopeMineKeepsOnlyMyRecipes() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		Item cloud = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("cloud", "☁️", Set.of()));
+		recipes.saveAndFlush(new Recipe(steam, earth, cloud));
+		recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "mine").param("item", "steam"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam");
+	}
+
+	@Test
+	void filterByItemDefaultsToScopeMine() {
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+		Item mud = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("mud", "🟤", Set.of()));
+		recipes.saveAndFlush(new Recipe(water, earth, mud));
+
+		assertThat(mvc.get().uri("/recipes").param("item", "water"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+	}
+
+	@Test
+	void filterByItemIgnoresCaseAndTrims() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "mine").param("item", " STEAM "))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam");
+		assertThat(mvc.get().uri("/recipes").param("scope", "all").param("item", "Steam"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam");
+	}
+
+	@Test
+	void recipeWithItemAsInputAndResultIsListedOnceInTheFirstPart() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+		Item mud = saveItemOwnedBy(TestPlayer.USERNAME, new Item("mud", "🟤", Set.of()));
+		Item brick = saveItemOwnedBy(TestPlayer.USERNAME, new Item("brick", "🧱", Set.of()));
+		recipes.saveAndFlush(new Recipe(mud, fire, brick));
+		recipes.saveAndFlush(new Recipe(mud, earth, mud));
+		recipes.saveAndFlush(new Recipe(water, earth, mud));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "all").param("item", "mud"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("mud", "mud", "brick");
+	}
+
+	@Test
+	void filterByUnknownItemReturnsEmptyList() {
+		assertThat(mvc.get().uri("/recipes").param("scope", "all").param("item", "unknown"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+	}
+
+	@Test
+	void filterByItemIDontOwnWithScopeMineReturnsEmptyList() {
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+		Item mud = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("mud", "🟤", Set.of()));
+		recipes.saveAndFlush(new Recipe(water, earth, mud));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "mine").param("item", "mud"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+		assertThat(mvc.get().uri("/recipes").param("scope", "all").param("item", "mud"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("mud");
+	}
+
+	@Test
+	void blankItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes").param("item", " "))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void emptyItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes?item="))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void tooLongItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes").param("item", "a".repeat(51)))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void itemAtMaximumLengthIsAccepted() {
+		assertThat(mvc.get().uri("/recipes").param("item", "a".repeat(50)))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+	}
+
 	private Item saveItemOwnedBy(String username, Item item) {
 		Item saved = items.save(item);
 		userItems.addIfMissing(users.findByUsernameIgnoreCase(username).orElseThrow(), saved);
