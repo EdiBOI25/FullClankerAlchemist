@@ -126,6 +126,75 @@ class ItemControllerTest {
 	}
 
 	@Test
+	void scopeMineReturnsOnlyMyItems() {
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of()));
+
+		assertThat(mvc.get().uri("/items").param("scope", "mine"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().containsExactly("fire", "water", "earth", "air");
+	}
+
+	@Test
+	void scopeAllReturnsEveryItemInDiscoveryOrder() {
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of()));
+
+		assertThat(mvc.get().uri("/items").param("scope", "all"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().containsExactly("fire", "water", "earth", "air", "steam");
+	}
+
+	@Test
+	void scopeIgnoresCase() {
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of()));
+
+		assertThat(mvc.get().uri("/items").param("scope", "ALL"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().containsExactly("fire", "water", "earth", "air", "steam");
+	}
+
+	@Test
+	void filterByTwoTagsWithScopeMineOnlySearchesMyItems() {
+		Tag hot = tags.findByName("hot").orElseThrow();
+		Tag solid = tags.findByName("solid").orElseThrow();
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("lava", "🌋", Set.of(hot, solid)));
+
+		assertThat(mvc.get().uri("/items").param("scope", "mine").param("tag", "hot", "solid"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+	}
+
+	@Test
+	void filterByTwoTagsWithScopeAllSearchesEveryItem() {
+		Tag hot = tags.findByName("hot").orElseThrow();
+		Tag solid = tags.findByName("solid").orElseThrow();
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("lava", "🌋", Set.of(hot, solid)));
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("ember", "🔥", Set.of(hot)));
+
+		assertThat(mvc.get().uri("/items").param("scope", "all").param("tag", "hot", "solid"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().containsExactly("lava");
+	}
+
+	@Test
+	void unknownScopeReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/items").param("scope", "everyone"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void emptyScopeReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/items?scope="))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
 	void filterByUnknownTagReturnsEmptyList() {
 		assertThat(mvc.get().uri("/items").param("tag", "unknown"))
 				.hasStatusOk()
