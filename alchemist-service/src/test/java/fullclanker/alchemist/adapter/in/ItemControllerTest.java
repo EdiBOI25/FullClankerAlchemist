@@ -156,6 +156,30 @@ class ItemControllerTest {
 	}
 
 	@Test
+	void scopeIgnoresSurroundingWhitespace() {
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of()));
+
+		assertThat(mvc.get().uri("/items").param("scope", " all "))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().containsExactly("fire", "water", "earth", "air", "steam");
+	}
+
+	@Test
+	void arrayScopeReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/items?scope[]=all"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void blankScopeReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/items").param("scope", " "))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
 	void filterByTwoTagsWithScopeMineOnlySearchesMyItems() {
 		Tag hot = tags.findByName("hot").orElseThrow();
 		Tag solid = tags.findByName("solid").orElseThrow();

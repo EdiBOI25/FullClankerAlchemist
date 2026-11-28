@@ -249,10 +249,59 @@ class RecipeControllerTest {
 	}
 
 	@Test
+	void arrayItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes?item[]=fire"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void repeatedItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes").param("item", "fire", "water"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void arrayScopeReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes?scope[]=all&item=fire"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void scopeIgnoresSurroundingWhitespace() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of()));
+		recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(mvc.get().uri("/recipes").param("scope", " all "))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam");
+	}
+
+	@Test
 	void tooLongItemReturnsBadRequestProblemDetail() {
 		assertThat(mvc.get().uri("/recipes").param("item", "a".repeat(51)))
 				.hasStatus(400)
 				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void tabOnlyItemReturnsBadRequestProblemDetail() {
+		assertThat(mvc.get().uri("/recipes").param("item", "\t"))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void itemAtMaximumLengthWithSurroundingWhitespaceIsAccepted() {
+		assertThat(mvc.get().uri("/recipes").param("item", " " + "a".repeat(50) + " "))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
 	}
 
 	@Test

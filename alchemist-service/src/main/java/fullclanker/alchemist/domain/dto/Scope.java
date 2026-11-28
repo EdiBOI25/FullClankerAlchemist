@@ -6,10 +6,13 @@ public enum Scope {
 	MINE,
 	ALL;
 
-	/** Parses "mine" or "all", ignoring case. */
+	/** Parses "mine" or "all", ignoring case and surrounding whitespace; {@code null} (not given) is {@link #MINE}. */
 	public static Scope from(String value) {
+		if (value == null) {
+			return MINE;
+		}
 		for (Scope scope : values()) {
-			if (scope.name().equalsIgnoreCase(value)) {
+			if (scope.name().equalsIgnoreCase(value.strip())) {
 				return scope;
 			}
 		}

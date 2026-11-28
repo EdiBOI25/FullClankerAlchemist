@@ -13,11 +13,10 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
 
 	/** The recipes whose two inputs and result are all in the user's collection, oldest first. */
 	@Query("""
-			with owned as (select ui.item.id as id from UserItem ui where ui.user.username = :username)
 			select r from Recipe r
-			where r.itemA.id in (select o.id from owned o)
-			  and r.itemB.id in (select o.id from owned o)
-			  and r.result.id in (select o.id from owned o)
+			where r.itemA.id in (select ua.item.id from UserItem ua where ua.user.username = :username)
+			  and r.itemB.id in (select ub.item.id from UserItem ub where ub.user.username = :username)
+			  and r.result.id in (select ur.item.id from UserItem ur where ur.user.username = :username)
 			order by r.id""")
 	List<Recipe> findAllOwnedBy(String username);
 
@@ -30,12 +29,11 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
 
 	/** {@link #findAllInvolving}, keeping only recipes whose two inputs and result are all in the user's collection. */
 	@Query("""
-			with owned as (select ui.item.id as id from UserItem ui where ui.user.username = :username)
 			select r from Recipe r
 			where (r.result.id = :itemId or r.itemA.id = :itemId or r.itemB.id = :itemId)
-			  and r.itemA.id in (select o.id from owned o)
-			  and r.itemB.id in (select o.id from owned o)
-			  and r.result.id in (select o.id from owned o)
+			  and r.itemA.id in (select ua.item.id from UserItem ua where ua.user.username = :username)
+			  and r.itemB.id in (select ub.item.id from UserItem ub where ub.user.username = :username)
+			  and r.result.id in (select ur.item.id from UserItem ur where ur.user.username = :username)
 			order by case when r.result.id = :itemId then 0 else 1 end, r.id""")
 	List<Recipe> findAllOwnedByInvolving(String username, Long itemId);
 

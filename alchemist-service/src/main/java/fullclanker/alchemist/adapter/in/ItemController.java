@@ -34,7 +34,7 @@ public class ItemController {
 			List<@NotBlank @Size(max = 30) String> tags,
 			HttpServletRequest request) {
 		rejectArrayParameter(request);
-		Scope parsedScope = scope == null ? Scope.MINE : Scope.from(scope);
+		Scope parsedScope = Scope.from(scope);
 		if (tags == null) {
 			return findItems.findAll(user.getUsername(), parsedScope);
 		}
@@ -48,6 +48,9 @@ public class ItemController {
 	private static void rejectArrayParameter(HttpServletRequest request) {
 		if (request.getParameterValues("tag[]") != null) {
 			throw new IllegalArgumentException("Tag fields must be valid");
+		}
+		if (request.getParameterValues("scope[]") != null) {
+			throw new IllegalArgumentException("Scope must be mine or all");
 		}
 	}
 
