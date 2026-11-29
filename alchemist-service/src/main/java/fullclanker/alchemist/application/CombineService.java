@@ -89,18 +89,19 @@ public class CombineService implements CombineItems {
 			String name = generated.name().trim();
 			// Shortcut: SQLite folds only ASCII case, so "Éclair" and "éclair" become two items; fix both the lookup and the column if accented names matter
 			Optional<Item> existingItem = items.findByNameIgnoreCase(name);
-			Item result = existingItem.orElseGet(() -> create(name, generated));
-			recipes.save(new Recipe(left, right, result));
+			// A reused item keeps its discoverer; only the new recipe gets the current user
+			Item result = existingItem.orElseGet(() -> create(name, generated, user));
+			recipes.save(new Recipe(left, right, result, user));
 			userItems.addIfMissing(user, result);
 			return new CombineResult(ItemDto.from(result), existingItem.isEmpty());
 		});
 	}
 
-	private Item create(String name, GeneratedItem generated) {
+	private Item create(String name, GeneratedItem generated, User discoverer) {
 		Set<Tag> itemTags = generated.tags().stream()
 				.map(this::findOrCreateTag)
 				.collect(Collectors.toSet());
-		return items.save(new Item(name, generated.emoji(), itemTags));
+		return items.save(new Item(name, generated.emoji(), itemTags, discoverer));
 	}
 
 	// Shortcut: duplicates BaseItemSeeder's tag find-or-create; extract a shared helper only if a third caller needs it
