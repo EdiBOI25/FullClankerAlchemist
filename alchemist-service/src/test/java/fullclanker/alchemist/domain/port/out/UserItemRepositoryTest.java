@@ -48,11 +48,13 @@ class UserItemRepositoryTest {
 		User alice = saveUser("alice");
 		Item fire = saveItem("fire");
 
-		userItems.addIfMissing(alice, fire);
+		int firstAdd = userItems.addIfMissing(alice, fire);
 		userItems.flush();
-		userItems.addIfMissing(alice, fire);
+		int secondAdd = userItems.addIfMissing(alice, fire);
 		userItems.flush();
 
+		assertThat(firstAdd).isEqualTo(1);
+		assertThat(secondAdd).isZero();
 		assertThat(rows(alice, fire)).isEqualTo(1);
 	}
 
