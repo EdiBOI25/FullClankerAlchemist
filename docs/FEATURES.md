@@ -10,7 +10,7 @@
 - [x] Each user has their own collection; items and recipes are shared, so a pair is generated once for everyone
 - [x] User sees their own items and recipes by default, and can ask for everyone's (e.g. "what did others discover with iron?")
 - [x] Each item and recipe shows who discovered it first
-- [ ] A merge says whether the item is new for the user and whether it is a first discovery (new for everyone)
+- [x] A merge says whether the item is new for the user and whether it is a first discovery (new for everyone)
 - [x] Each item has one or more tags and an emoji; an Iconify icon is optional
 - [ ] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
 - [ ] Chat remembers the conversation and answers in a chosen tone or role

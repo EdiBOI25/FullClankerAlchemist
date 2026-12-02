@@ -57,10 +57,9 @@ public class CombineService implements CombineItems {
 		return recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId())
 				.map(recipe -> {
 					// Checked outside a transaction so a repeat combine doesn't take the write lock (ADR-0012)
-					if (!userItems.existsByUser_IdAndItem_Id(user.getId(), recipe.getResult().getId())) {
-						transactions.executeWithoutResult(status -> userItems.addIfMissing(user, recipe.getResult()));
-					}
-					return new CombineResult(ItemDto.from(recipe.getResult()), false);
+					boolean newForUser = !userItems.existsByUser_IdAndItem_Id(user.getId(), recipe.getResult().getId())
+							&& Boolean.TRUE.equals(transactions.execute(status -> userItems.addIfMissing(user, recipe.getResult()) == 1));
+					return new CombineResult(ItemDto.from(recipe.getResult()), newForUser, false);
 				})
 				.orElseGet(() -> generate(user, left, right));
 	}
@@ -82,8 +81,9 @@ public class CombineService implements CombineItems {
 		return transactions.execute(status -> {
 			Optional<Recipe> existingRecipe = recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId());
 			if (existingRecipe.isPresent()) {
-				userItems.addIfMissing(user, existingRecipe.get().getResult());
-				return new CombineResult(ItemDto.from(existingRecipe.get().getResult()), false);
+				Item known = existingRecipe.get().getResult();
+				boolean newForUser = userItems.addIfMissing(user, known) == 1;
+				return new CombineResult(ItemDto.from(known), newForUser, false);
 			}
 
 			String name = generated.name().trim();
@@ -92,8 +92,8 @@ public class CombineService implements CombineItems {
 			// A reused item keeps its discoverer; only the new recipe gets the current user
 			Item result = existingItem.orElseGet(() -> create(name, generated, user));
 			recipes.save(new Recipe(left, right, result, user));
-			userItems.addIfMissing(user, result);
-			return new CombineResult(ItemDto.from(result), existingItem.isEmpty());
+			boolean newForUser = userItems.addIfMissing(user, result) == 1;
+			return new CombineResult(ItemDto.from(result), newForUser, existingItem.isEmpty());
 		});
 	}
 

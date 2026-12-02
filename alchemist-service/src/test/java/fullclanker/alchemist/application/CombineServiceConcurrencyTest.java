@@ -75,9 +75,12 @@ class CombineServiceConcurrencyTest {
 
 	@Test
 	void concurrentFirstCombinesByOneUserAddTheItemOnce() throws Exception {
-		assertOnlyOneCreates("Fog", () -> combine.combine(PLAYER, "water", "earth"),
+		List<CombineResult> results = assertOnlyOneCreates("Fog", () -> combine.combine(PLAYER, "water", "earth"),
 				() -> combine.combine(PLAYER, "earth", "water"));
 
+		assertThat(results)
+				.extracting(CombineResult::firstDiscovery, CombineResult::newForUser)
+				.containsExactlyInAnyOrder(tuple(true, true), tuple(false, false));
 		assertThat(collectionRows(PLAYER, "Fog")).isEqualTo(1);
 	}
 
@@ -85,8 +88,9 @@ class CombineServiceConcurrencyTest {
 	void concurrentFirstTriesByTwoUsersNameTheSameDiscoverer() throws Exception {
 		List<CombineResult> results = assertOnlyOneCreates("Magma", () -> combine.combine(PLAYER, "fire", "earth"),
 				() -> combine.combine(TestPlayer.OTHER_USERNAME, "earth", "fire"));
-		String creator = results.get(0).isNew() ? PLAYER : TestPlayer.OTHER_USERNAME;
+		String creator = results.get(0).firstDiscovery() ? PLAYER : TestPlayer.OTHER_USERNAME;
 
+		assertThat(results).extracting(CombineResult::newForUser).containsOnly(true);
 		assertThat(results).extracting(result -> result.item().discoveredBy()).containsOnly(creator);
 		assertThat(jdbc.queryForObject("select u.username from item i "
 				+ "join user u on u.id = i.discovered_by where i.name = ?", String.class, "Magma"))
@@ -106,13 +110,14 @@ class CombineServiceConcurrencyTest {
 			return combine.combine(TestPlayer.OTHER_USERNAME, "air", "fire");
 		};
 
+		List<CombineResult> results;
 		try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
 			Future<CombineResult> first = threads.submit(known);
 			Future<CombineResult> second = threads.submit(known);
-			first.get(10, SECONDS);
-			second.get(10, SECONDS);
+			results = List.of(first.get(10, SECONDS), second.get(10, SECONDS));
 		}
 
+		assertThat(results).extracting(CombineResult::newForUser).containsExactlyInAnyOrder(true, false);
 		assertThat(collectionRows(TestPlayer.OTHER_USERNAME, "Smoke")).isEqualTo(1);
 	}
 
@@ -137,7 +142,7 @@ class CombineServiceConcurrencyTest {
 
 			List<CombineResult> results = List.of(firstResult.get(10, SECONDS), secondResult.get(10, SECONDS));
 			assertThat(results)
-					.extracting(result -> result.item().name(), CombineResult::isNew)
+					.extracting(result -> result.item().name(), CombineResult::firstDiscovery)
 					.containsExactlyInAnyOrder(tuple(name, true), tuple(name, false));
 			return results;
 		}
