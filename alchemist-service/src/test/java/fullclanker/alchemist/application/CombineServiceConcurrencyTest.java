@@ -75,9 +75,10 @@ class CombineServiceConcurrencyTest {
 
 	@Test
 	void concurrentFirstCombinesByOneUserAddTheItemOnce() throws Exception {
-		assertOnlyOneCreates("Fog", () -> combine.combine(PLAYER, "water", "earth"),
+		List<CombineResult> results = assertOnlyOneCreates("Fog", () -> combine.combine(PLAYER, "water", "earth"),
 				() -> combine.combine(PLAYER, "earth", "water"));
 
+		assertThat(results).extracting(CombineResult::newForUser).containsExactlyInAnyOrder(true, false);
 		assertThat(collectionRows(PLAYER, "Fog")).isEqualTo(1);
 	}
 
