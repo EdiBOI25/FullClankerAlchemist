@@ -43,7 +43,7 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #61 feat: `user_item`: every user gets the 4 base items, combines only their own items and sees them by default
 - [x] #62 feat: `scope=mine|all` for items and recipes (e.g. `GET /recipes?scope=all&item=iron`)
 - [x] #63 feat: `discovered_by` on items and recipes
-- [ ] #64 feat: combine returns `newForUser` and `firstDiscovery`
+- [x] #64 feat: combine returns `newForUser` and `firstDiscovery`
 - [ ] #65 feat: admin-only `DELETE /recipes/{id}` (recipes expose their id)
 
 ## Phase 6 – Chat
