@@ -78,7 +78,9 @@ class CombineServiceConcurrencyTest {
 		List<CombineResult> results = assertOnlyOneCreates("Fog", () -> combine.combine(PLAYER, "water", "earth"),
 				() -> combine.combine(PLAYER, "earth", "water"));
 
-		assertThat(results).extracting(CombineResult::newForUser).containsExactlyInAnyOrder(true, false);
+		assertThat(results)
+				.extracting(CombineResult::firstDiscovery, CombineResult::newForUser)
+				.containsExactlyInAnyOrder(tuple(true, true), tuple(false, false));
 		assertThat(collectionRows(PLAYER, "Fog")).isEqualTo(1);
 	}
 
