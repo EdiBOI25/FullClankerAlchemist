@@ -37,6 +37,6 @@ public interface RecipeRepository extends JpaRepository<Recipe, Long> {
 			order by case when r.result.id = :itemId then 0 else 1 end, r.id""")
 	List<Recipe> findAllOwnedByInvolving(String username, Long itemId);
 
-	@EntityGraph(attributePaths = {"result", "result.tags"})
+	@EntityGraph(attributePaths = {"result", "result.tags", "result.discoveredBy"})
 	Optional<Recipe> findByItemA_IdAndItemB_Id(Long itemAId, Long itemBId);
 }

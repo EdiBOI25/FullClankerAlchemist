@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Tag;
+import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.TagRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
@@ -52,11 +53,30 @@ class ItemControllerTest {
 	void getItemsReturnsBaseItemsInDiscoveryOrder() {
 		var json = assertThat(mvc.get().uri("/items")).hasStatusOk().bodyJson();
 
-		json.extractingPath("$[0]").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags");
+		json.extractingPath("$[0]").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[*].name").asArray().containsExactly("fire", "water", "earth", "air");
 		json.extractingPath("$[*].emoji").asArray().containsExactly("🔥", "💧", "🌍", "💨");
 		json.extractingPath("$[*].tags").asArray()
 				.containsExactly(List.of("hot"), List.of("fluid"), List.of("solid"), List.of("gas"));
+	}
+
+	@Test
+	void baseItemsHaveNoDiscoverer() {
+		assertThat(mvc.get().uri("/items"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].discoveredBy").asArray().containsExactly(null, null, null, null);
+	}
+
+	@Test
+	void discoveredItemNamesItsDiscoverer() {
+		User other = users.findByUsernameIgnoreCase(TestPlayer.OTHER_USERNAME).orElseThrow();
+		saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of(), other));
+
+		assertThat(mvc.get().uri("/items").param("scope", "all"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[4].discoveredBy").isEqualTo(TestPlayer.OTHER_USERNAME);
 	}
 
 	@Test

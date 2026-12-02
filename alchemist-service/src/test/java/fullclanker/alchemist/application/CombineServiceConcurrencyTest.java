@@ -87,6 +87,7 @@ class CombineServiceConcurrencyTest {
 				() -> combine.combine(TestPlayer.OTHER_USERNAME, "earth", "fire"));
 		String creator = results.get(0).isNew() ? PLAYER : TestPlayer.OTHER_USERNAME;
 
+		assertThat(results).extracting(result -> result.item().discoveredBy()).containsOnly(creator);
 		assertThat(jdbc.queryForObject("select u.username from item i "
 				+ "join user u on u.id = i.discovered_by where i.name = ?", String.class, "Magma"))
 				.isEqualTo(creator);

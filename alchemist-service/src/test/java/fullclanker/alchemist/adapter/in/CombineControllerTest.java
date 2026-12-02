@@ -2,10 +2,14 @@ package fullclanker.alchemist.adapter.in;
 
 import jakarta.validation.ConstraintViolationException;
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.Credentials;
+import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
+import fullclanker.alchemist.domain.model.Role;
+import fullclanker.alchemist.domain.port.in.CreateUser;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.RecipeRepository;
@@ -21,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,6 +48,9 @@ class CombineControllerTest {
 	@Autowired
 	private RecipeRepository recipes;
 
+	@Autowired
+	private CreateUser createUser;
+
 	@MockitoBean
 	private ItemGenerator generator;
 
@@ -64,6 +72,22 @@ class CombineControllerTest {
 		response.extractingPath("$.item.name").isEqualTo("steam");
 		response.extractingPath("$.isNew").isEqualTo(false);
 		verifyNoInteractions(generator);
+	}
+
+	@Test
+	void newItemNamesItsDiscovererAsStored() {
+		createUser.create(new Credentials("MixedCase", TestPlayer.PASSWORD), Role.USER);
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+
+		assertThat(mvc.post().uri("/combine")
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth("mixedcase"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"a":"fire","b":"water"}
+						"""))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$.item.discoveredBy").isEqualTo("MixedCase");
 	}
 
 	@Test

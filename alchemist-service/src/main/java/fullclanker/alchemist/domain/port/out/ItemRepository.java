@@ -12,11 +12,11 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
 	Optional<Item> findByNameIgnoreCase(String name);
 
-	@EntityGraph(attributePaths = "tags")
+	@EntityGraph(attributePaths = {"tags", "discoveredBy"})
 	List<Item> findAllByOrderByIdAsc();
 
 	/** The items in the user's collection, oldest first. */
-	@EntityGraph(attributePaths = "tags")
+	@EntityGraph(attributePaths = {"tags", "discoveredBy"})
 	@Query("select i from Item i where exists "
 			+ "(select 1 from UserItem ui where ui.item = i and ui.user.username = :username) order by i.id")
 	List<Item> findAllOwnedBy(String username);
