@@ -70,7 +70,8 @@ class CombineControllerTest {
 				.bodyJson();
 
 		response.extractingPath("$.item.name").isEqualTo("steam");
-		response.extractingPath("$.isNew").isEqualTo(false);
+		response.extractingPath("$.newForUser").isEqualTo(true);
+		response.extractingPath("$.firstDiscovery").isEqualTo(false);
 		verifyNoInteractions(generator);
 	}
 

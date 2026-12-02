@@ -96,12 +96,12 @@ class CombineServiceTest {
 		CombineResult result = combine.combine(PLAYER, "FiRe", "WATER");
 
 		assertThat(result.item().name()).isEqualTo("steam");
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
 		verifyNoInteractions(generator);
 	}
 
 	@Test
-	void knownPairReturnsResultWithIsNewFalse() {
+	void knownPairIsNoFirstDiscovery() {
 		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
 		Item water = items.findByNameIgnoreCase("water").orElseThrow();
 		Item steam = items.saveAndFlush(new Item("steam", "🌫️", Set.of()));
@@ -110,7 +110,7 @@ class CombineServiceTest {
 		CombineResult result = combine.combine(PLAYER, "fire", "water");
 
 		assertThat(result.item().name()).isEqualTo("steam");
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
 		verifyNoInteractions(generator);
 	}
 
@@ -124,7 +124,7 @@ class CombineServiceTest {
 		CombineResult result = combine.combine(PLAYER, "water", "fire");
 
 		assertThat(result.item().name()).isEqualTo("steam");
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
 	}
 
 	@Test
@@ -136,7 +136,7 @@ class CombineServiceTest {
 		CombineResult result = combine.combine(PLAYER, "stone", "stone");
 
 		assertThat(result.item().name()).isEqualTo("same");
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
 	}
 
 	@Test
@@ -149,7 +149,8 @@ class CombineServiceTest {
 		em.flush();
 		em.clear();
 
-		assertThat(result.isNew()).isTrue();
+		assertThat(result.firstDiscovery()).isTrue();
+		assertThat(result.newForUser()).isTrue();
 		assertThat(result.item().name()).isEqualTo("Obsidian");
 		assertThat(result.item().tags()).containsExactly("volcanic");
 		assertThat(items.findByNameIgnoreCase("obsidian").orElseThrow().getTags())
@@ -161,7 +162,7 @@ class CombineServiceTest {
 	}
 
 	@Test
-	void sameUnknownPairAgainComesFromTheDb() {
+	void sameUnknownPairStillComesFromTheDb() {
 		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		em.flush();
@@ -169,7 +170,8 @@ class CombineServiceTest {
 
 		CombineResult again = combine.combine(PLAYER, "water", "fire");
 
-		assertThat(again.isNew()).isFalse();
+		assertThat(again.firstDiscovery()).isFalse();
+		assertThat(again.newForUser()).isFalse();
 		assertThat(again.item().name()).isEqualTo("Steam");
 		verify(generator, times(1)).generate(any(), any());
 	}
@@ -217,7 +219,8 @@ class CombineServiceTest {
 		em.flush();
 		em.clear();
 
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
+		assertThat(result.newForUser()).isTrue();
 		assertThat(result.item().id()).isEqualTo(steam.getId());
 		assertThat(items.count()).isEqualTo(itemCount);
 		assertThat(recipes.findByItemA_IdAndItemB_Id(ice.getId(), lava.getId()))
@@ -248,7 +251,8 @@ class CombineServiceTest {
 
 		CombineResult result = combine.combine(PLAYER, "fire", "air");
 
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
+		assertThat(result.newForUser()).isFalse();
 		assertThat(result.item().id()).isEqualTo(fire.getId());
 		assertThat(items.count()).isEqualTo(itemCount);
 		assertThat(recipes.findByItemA_IdAndItemB_Id(Math.min(fire.getId(), air.getId()), Math.max(fire.getId(), air.getId())))
@@ -300,7 +304,8 @@ class CombineServiceTest {
 		CombineResult result = combine.combine(OTHER, "water", "fire");
 
 		assertThat(result.item().name()).isEqualTo("Steam");
-		assertThat(result.isNew()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
+		assertThat(result.newForUser()).isTrue();
 		assertThat(collectionRows(OTHER, "steam")).isEqualTo(1);
 		verify(generator, times(1)).generate(any(), any());
 	}
