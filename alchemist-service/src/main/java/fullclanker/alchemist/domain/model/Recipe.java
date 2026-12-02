@@ -32,10 +32,19 @@ public class Recipe {
 	@JoinColumn(name = "result_id", nullable = false, options = "REFERENCES item (id)")
 	private Item result;
 
+	/** The user who first tried the pair; null for recipes from before #63. Never changes. */
+	@ManyToOne
+	@JoinColumn(name = "discovered_by", updatable = false, options = "REFERENCES user (id)")
+	private User discoveredBy;
+
 	protected Recipe() {
 	}
 
 	public Recipe(Item itemA, Item itemB, Item result) {
+		this(itemA, itemB, result, null);
+	}
+
+	public Recipe(Item itemA, Item itemB, Item result, User discoveredBy) {
 		if (itemA.getId() <= itemB.getId()) {
 			this.itemA = itemA;
 			this.itemB = itemB;
@@ -44,6 +53,7 @@ public class Recipe {
 			this.itemB = itemA;
 		}
 		this.result = result;
+		this.discoveredBy = discoveredBy;
 	}
 
 	public Long getId() {
@@ -60,6 +70,10 @@ public class Recipe {
 
 	public Item getResult() {
 		return result;
+	}
+
+	public User getDiscoveredBy() {
+		return discoveredBy;
 	}
 
 }

@@ -74,6 +74,15 @@ class BaseItemSeederTest {
 	}
 
 	@Test
+	void baseItemsHaveNoDiscoverer() {
+		seeder.run();
+
+		assertThat(items.findAll())
+				.hasSize(4)
+				.allSatisfy(item -> assertThat(item.getDiscoveredBy()).isNull());
+	}
+
+	@Test
 	void seedsRemainingBaseItemsWhenSomeAlreadyExist() {
 		Tag hot = tags.save(new Tag("hot"));
 		items.save(new Item("fire", "🔥", Set.of(hot)));

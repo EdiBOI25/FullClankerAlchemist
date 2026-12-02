@@ -8,6 +8,7 @@ import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;
+import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
@@ -305,6 +306,51 @@ class CombineServiceTest {
 	}
 
 	@Test
+	void newItemAndRecipeAreDiscoveredByTheCombiningUser() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+
+		combine.combine(PLAYER, "fire", "water");
+		em.flush();
+		em.clear();
+
+		assertThat(itemDiscoverer("steam")).isEqualTo(PLAYER);
+		assertThat(recipeDiscoverer("fire", "water")).isEqualTo(PLAYER);
+	}
+
+	@Test
+	void anotherUserCombiningAKnownPairKeepsTheFirstDiscoverer() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		combine.combine(PLAYER, "fire", "water");
+		em.flush();
+		em.clear();
+
+		combine.combine(OTHER, "water", "fire");
+		em.flush();
+		em.clear();
+
+		assertThat(itemDiscoverer("steam")).isEqualTo(PLAYER);
+		assertThat(recipeDiscoverer("fire", "water")).isEqualTo(PLAYER);
+	}
+
+	@Test
+	void newPairGivingAnExistingItemKeepsTheItemDiscovererAndGivesTheRecipeToTheUser() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		combine.combine(PLAYER, "fire", "water");
+		saveItemOwnedBy(OTHER, "lava", "🌋");
+		when(generator.generate("water", "lava")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		em.flush();
+		em.clear();
+
+		combine.combine(OTHER, "lava", "water");
+		em.flush();
+		em.clear();
+
+		assertThat(itemDiscoverer("steam")).isEqualTo(PLAYER);
+		assertThat(recipeDiscoverer("fire", "water")).isEqualTo(PLAYER);
+		assertThat(recipeDiscoverer("water", "lava")).isEqualTo(OTHER);
+	}
+
+	@Test
 	void sameCombineTwiceAddsTheItemOnce() {
 		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
@@ -327,9 +373,28 @@ class CombineServiceTest {
 	}
 
 	private Item saveOwnedItem(String name, String emoji) {
+		return saveItemOwnedBy(PLAYER, name, emoji);
+	}
+
+	private Item saveItemOwnedBy(String username, String name, String emoji) {
 		Item item = items.saveAndFlush(new Item(name, emoji, Set.of()));
-		userItems.addIfMissing(users.findByUsernameIgnoreCase(PLAYER).orElseThrow(), item);
+		userItems.addIfMissing(users.findByUsernameIgnoreCase(username).orElseThrow(), item);
 		return item;
+	}
+
+	private String itemDiscoverer(String itemName) {
+		return usernameOf(items.findByNameIgnoreCase(itemName).orElseThrow().getDiscoveredBy());
+	}
+
+	private String recipeDiscoverer(String nameA, String nameB) {
+		Long idA = items.findByNameIgnoreCase(nameA).orElseThrow().getId();
+		Long idB = items.findByNameIgnoreCase(nameB).orElseThrow().getId();
+		return usernameOf(recipes.findByItemA_IdAndItemB_Id(Math.min(idA, idB), Math.max(idA, idB))
+				.orElseThrow().getDiscoveredBy());
+	}
+
+	private static String usernameOf(User user) {
+		return user == null ? null : user.getUsername();
 	}
 
 	private int collectionRows(String username, String itemName) {

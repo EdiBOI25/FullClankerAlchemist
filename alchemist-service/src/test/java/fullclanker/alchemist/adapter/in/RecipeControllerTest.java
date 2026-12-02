@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
+import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.RecipeRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
@@ -58,12 +59,42 @@ class RecipeControllerTest {
 
 		var json = assertThat(mvc.get().uri("/recipes")).hasStatusOk().bodyJson();
 
-		json.extractingPath("$[0].itemA").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags");
-		json.extractingPath("$[0].itemB").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags");
-		json.extractingPath("$[0].result").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags");
+		json.extractingPath("$[0].itemA").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
+		json.extractingPath("$[0].itemB").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
+		json.extractingPath("$[0].result").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[0].itemA.name").isEqualTo("fire");
 		json.extractingPath("$[0].itemB.name").isEqualTo("water");
 		json.extractingPath("$[0].result.name").isEqualTo("steam");
+	}
+
+	@Test
+	void recipeNamesItsDiscovererAndEachItemItsOwn() {
+		User player = users.findByUsernameIgnoreCase(TestPlayer.USERNAME).orElseThrow();
+		User other = users.findByUsernameIgnoreCase(TestPlayer.OTHER_USERNAME).orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item lava = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("lava", "🌋", Set.of(), other));
+		Item steam = saveItemOwnedBy(TestPlayer.OTHER_USERNAME, new Item("steam", "🌫️", Set.of(), player));
+		recipes.saveAndFlush(new Recipe(water, lava, steam, other));
+
+		var json = assertThat(mvc.get().uri("/recipes").param("scope", "all")).hasStatusOk().bodyJson();
+
+		json.extractingPath("$[0].discoveredBy").isEqualTo(TestPlayer.OTHER_USERNAME);
+		json.extractingPath("$[0].itemA.discoveredBy").isNull();
+		json.extractingPath("$[0].itemB.discoveredBy").isEqualTo(TestPlayer.OTHER_USERNAME);
+		json.extractingPath("$[0].result.discoveredBy").isEqualTo(TestPlayer.USERNAME);
+	}
+
+	@Test
+	void recipeFromBeforeDiscoverersWereRecordedHasNoDiscoverer() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(mvc.get().uri("/recipes"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[0].discoveredBy").isNull();
 	}
 
 	@Test

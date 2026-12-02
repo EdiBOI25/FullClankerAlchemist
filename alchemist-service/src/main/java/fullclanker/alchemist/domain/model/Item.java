@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -51,13 +52,23 @@ public class Item {
 			inverseJoinColumns = @JoinColumn(name = "tag_id", options = "REFERENCES tag (id)"))
 	private Set<Tag> tags = new HashSet<>();
 
+	/** The user whose combine created the item; null for the base items and items from before #63. Never changes. */
+	@ManyToOne
+	@JoinColumn(name = "discovered_by", updatable = false, options = "REFERENCES user (id)")
+	private User discoveredBy;
+
 	protected Item() {
 	}
 
 	public Item(String name, String emoji, Set<Tag> tags) {
+		this(name, emoji, tags, null);
+	}
+
+	public Item(String name, String emoji, Set<Tag> tags, User discoveredBy) {
 		this.name = name;
 		this.emoji = emoji;
 		this.tags = new HashSet<>(tags);
+		this.discoveredBy = discoveredBy;
 	}
 
 	public Long getId() {
@@ -78,6 +89,10 @@ public class Item {
 
 	public Set<Tag> getTags() {
 		return tags;
+	}
+
+	public User getDiscoveredBy() {
+		return discoveredBy;
 	}
 
 }

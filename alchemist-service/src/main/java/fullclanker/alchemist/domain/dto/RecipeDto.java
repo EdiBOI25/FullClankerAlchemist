@@ -2,13 +2,15 @@ package fullclanker.alchemist.domain.dto;
 
 import fullclanker.alchemist.domain.model.Recipe;
 
-public record RecipeDto(ItemDto itemA, ItemDto itemB, ItemDto result) {
+/** {@code discoveredBy}: the username of the user who first tried the pair, as stored; null for recipes from before it was recorded. */
+public record RecipeDto(ItemDto itemA, ItemDto itemB, ItemDto result, String discoveredBy) {
 
 	public static RecipeDto from(Recipe recipe) {
 		return new RecipeDto(
 				ItemDto.from(recipe.getItemA()),
 				ItemDto.from(recipe.getItemB()),
-				ItemDto.from(recipe.getResult()));
+				ItemDto.from(recipe.getResult()),
+				recipe.getDiscoveredBy() == null ? null : recipe.getDiscoveredBy().getUsername());
 	}
 
 }

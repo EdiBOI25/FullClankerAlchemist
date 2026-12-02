@@ -82,6 +82,21 @@ class CombineServiceConcurrencyTest {
 	}
 
 	@Test
+	void concurrentFirstTriesByTwoUsersNameTheSameDiscoverer() throws Exception {
+		List<CombineResult> results = assertOnlyOneCreates("Magma", () -> combine.combine(PLAYER, "fire", "earth"),
+				() -> combine.combine(TestPlayer.OTHER_USERNAME, "earth", "fire"));
+		String creator = results.get(0).isNew() ? PLAYER : TestPlayer.OTHER_USERNAME;
+
+		assertThat(results).extracting(result -> result.item().discoveredBy()).containsOnly(creator);
+		assertThat(jdbc.queryForObject("select u.username from item i "
+				+ "join user u on u.id = i.discovered_by where i.name = ?", String.class, "Magma"))
+				.isEqualTo(creator);
+		assertThat(jdbc.queryForList("select u.username from recipe r join item i on i.id = r.result_id "
+				+ "join user u on u.id = r.discovered_by where i.name = ?", String.class, "Magma"))
+				.containsExactly(creator);
+	}
+
+	@Test
 	void concurrentKnownCombinesByOneUserAddTheItemOnce() throws Exception {
 		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Smoke", "🌫️", List.of("gas")));
 		combine.combine(PLAYER, "fire", "air");
@@ -107,9 +122,9 @@ class CombineServiceConcurrencyTest {
 				Integer.class, username, itemName);
 	}
 
-	/** Runs both combines at once, after both got the same generated item, and expects one to create it. */
-	private void assertOnlyOneCreates(String name, Callable<CombineResult> first, Callable<CombineResult> second)
-			throws Exception {
+	/** Runs both combines at once, after both got the same generated item, and expects one to create it; returns {@code first}'s result, then {@code second}'s. */
+	private List<CombineResult> assertOnlyOneCreates(String name, Callable<CombineResult> first,
+			Callable<CombineResult> second) throws Exception {
 		CyclicBarrier bothGenerated = new CyclicBarrier(2);
 		when(generator.generate(any(), any())).thenAnswer(call -> {
 			bothGenerated.await(5, SECONDS);
@@ -120,9 +135,11 @@ class CombineServiceConcurrencyTest {
 			Future<CombineResult> firstResult = threads.submit(first);
 			Future<CombineResult> secondResult = threads.submit(second);
 
-			assertThat(List.of(firstResult.get(10, SECONDS), secondResult.get(10, SECONDS)))
+			List<CombineResult> results = List.of(firstResult.get(10, SECONDS), secondResult.get(10, SECONDS));
+			assertThat(results)
 					.extracting(result -> result.item().name(), CombineResult::isNew)
 					.containsExactlyInAnyOrder(tuple(name, true), tuple(name, false));
+			return results;
 		}
 	}
 
