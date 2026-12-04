@@ -55,10 +55,12 @@ class RecipeControllerTest {
 		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
 		Item water = items.findByNameIgnoreCase("water").orElseThrow();
 		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
-		recipes.saveAndFlush(new Recipe(fire, water, steam));
+		Recipe recipe = recipes.saveAndFlush(new Recipe(fire, water, steam));
 
 		var json = assertThat(mvc.get().uri("/recipes")).hasStatusOk().bodyJson();
 
+		json.extractingPath("$[0]").asMap().containsOnlyKeys("id", "itemA", "itemB", "result", "discoveredBy");
+		json.extractingPath("$[0].id").isEqualTo(recipe.getId().intValue());
 		json.extractingPath("$[0].itemA").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[0].itemB").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[0].result").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
