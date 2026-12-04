@@ -50,10 +50,10 @@ alchemist-service/            hexagonal
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
     │   │                     Credentials, UserDto, ChatRequest (records), Password (constraint),
     │   │                     Scope (enum: mine or all)
-    │   ├── exception/        ItemGenerationException, ItemNotFoundException,
+    │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
     │   │                     AiServiceUnavailableException, UsernameTakenException
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, CreateUser
+    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser
     │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
     │                         ItemGenerator, ItemSearch, IconProvider
     ├── application/          CombineService, ItemService, RecipeService, UserService

@@ -25,6 +25,7 @@ Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outs
 | Line | Meaning |
 |---|---|
 | `Generated item for A + B -> X (duration=… ms)` | a new pair was generated (logged by both services) |
+| `Recipe N (A + B -> X) deleted by admin` | an admin deleted that recipe; the next combine of A + B asks the AI again |
 | `AI result generation failed for A + B; retrying` | the AI call failed (bad key, timeout, rate limit) or returned an invalid item; `ai-service` tries once more |
 | `AI service unavailable for A + B; retrying` | `alchemist-service` can't reach `ai-service` and tries once more; if that fails too, the request returns 503 |
 | `Dropped N spans due to ConnectException` | Zipkin isn't reachable; for local runs start it with `docker compose up -d zipkin` |
