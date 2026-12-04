@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -243,6 +244,41 @@ class CombineControllerTest {
 				.bodyJson()
 				.extractingPath("$.detail")
 				.isEqualTo("a: must not be blank");
+	}
+
+	@Test
+	void nextCombineOfADeletedPairAsksTheAiAgain() {
+		createUser.create(new Credentials("boss", TestPlayer.PASSWORD), Role.ADMIN);
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		when(generator.generate("fire", "water"))
+				.thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")))
+				.thenReturn(new GeneratedItem("Mist", "🌫️", List.of("weather")));
+
+		assertThat(combineFireAndWater()).hasStatusOk().bodyJson().extractingPath("$.item.name").isEqualTo("Steam");
+		Recipe deleted = recipes.findByItemA_IdAndItemB_Id(fire.getId(), water.getId()).orElseThrow();
+
+		assertThat(mvc.delete().uri("/recipes/{id}", deleted.getId())
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth("boss")))
+				.hasStatus(204);
+
+		var again = assertThat(combineFireAndWater()).hasStatusOk().bodyJson();
+		again.extractingPath("$.item.name").isEqualTo("Mist");
+		again.extractingPath("$.firstDiscovery").isEqualTo(true);
+		verify(generator, times(2)).generate("fire", "water");
+		assertThat(recipes.findByItemA_IdAndItemB_Id(fire.getId(), water.getId()).orElseThrow().getResult().getName())
+				.isEqualTo("Mist");
+		assertThat(mvc.get().uri("/items"))
+				.bodyJson()
+				.extractingPath("$[*].name").asArray().contains("Steam", "Mist");
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder combineFireAndWater() {
+		return mvc.post().uri("/combine")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"a":"fire","b":"water"}
+						""");
 	}
 
 }
