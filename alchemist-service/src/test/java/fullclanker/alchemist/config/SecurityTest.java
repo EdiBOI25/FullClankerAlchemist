@@ -133,6 +133,16 @@ class SecurityTest {
 	}
 
 	@Test
+	void deletingARecipeWithoutCredentialsIsUnauthorized() throws Exception {
+		assertUnauthorized(send(request("/recipes/1").DELETE()));
+	}
+
+	@Test
+	void deletingARecipeIsForbiddenForUsers() throws Exception {
+		assertProblem(send(request("/recipes/1", TestPlayer.USERNAME, TestPlayer.PASSWORD).DELETE()), 403, "Access denied");
+	}
+
+	@Test
 	void healthIsPublic() throws Exception {
 		assertThat(status(request("/actuator/health"))).isEqualTo(200);
 	}

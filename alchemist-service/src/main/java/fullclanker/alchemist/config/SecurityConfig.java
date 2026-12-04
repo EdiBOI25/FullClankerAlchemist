@@ -40,7 +40,7 @@ public class SecurityConfig {
 		return new ProviderManager(provider);
 	}
 
-	/** Session or HTTP Basic on every endpoint except signup, login, logout and health; other actuator endpoints are admin-only. MVC exception handlers write 401 and 403. */
+	/** Session or HTTP Basic on every endpoint except signup, login, logout and health; other actuator endpoints and recipe deletion are admin-only. MVC exception handlers write 401 and 403. */
 	@Bean
 	@ConditionalOnWebApplication
 	public SecurityFilterChain securityFilterChain(HttpSecurity http,
@@ -60,6 +60,7 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/auth/signup", "/auth/login").permitAll()
 						.requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
 						.requestMatchers(EndpointRequest.toAnyEndpoint()).hasRole("ADMIN")
+						.requestMatchers(HttpMethod.DELETE, "/recipes/**").hasRole("ADMIN")
 						.anyRequest().authenticated())
 				.build();
 	}

@@ -2,25 +2,36 @@ package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.dto.Scope;
+import fullclanker.alchemist.domain.port.in.DeleteRecipe;
 import fullclanker.alchemist.domain.port.in.FindRecipes;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.Positive;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 @RestController
+@Validated
 public class RecipeController {
 
 	private static final int MAX_ITEM_NAME_LENGTH = 50;
 
 	private final FindRecipes findRecipes;
 
-	public RecipeController(FindRecipes findRecipes) {
+	private final DeleteRecipe deleteRecipe;
+
+	public RecipeController(FindRecipes findRecipes, DeleteRecipe deleteRecipe) {
 		this.findRecipes = findRecipes;
+		this.deleteRecipe = deleteRecipe;
 	}
 
 	@GetMapping("/recipes")
@@ -38,6 +49,12 @@ public class RecipeController {
 			return findRecipes.findAll(user.getUsername(), parsedScope);
 		}
 		return findRecipes.findByItem(user.getUsername(), parsedScope, normalizedItem(item));
+	}
+
+	@DeleteMapping("/recipes/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void delete(@AuthenticationPrincipal UserDetails admin, @PathVariable @Positive Long id) {
+		deleteRecipe.delete(id, admin.getUsername());
 	}
 
 	/** Rejects "name=a&amp;name=b" and "name[]=a": the parameter takes a single value. */
