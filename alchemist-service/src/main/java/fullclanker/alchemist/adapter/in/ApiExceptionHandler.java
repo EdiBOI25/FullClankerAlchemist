@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.exception.RecipeNotFoundException;
 import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -13,6 +14,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -52,6 +54,11 @@ public class ApiExceptionHandler {
 		return problem(HttpStatus.NOT_FOUND, exception.getMessage());
 	}
 
+	@ExceptionHandler(RecipeNotFoundException.class)
+	ProblemDetail handleRecipeNotFound(RecipeNotFoundException exception) {
+		return problem(HttpStatus.NOT_FOUND, exception.getMessage());
+	}
+
 	@ExceptionHandler(ItemGenerationException.class)
 	ProblemDetail handleItemGeneration(ItemGenerationException exception) {
 		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
@@ -78,6 +85,11 @@ public class ApiExceptionHandler {
 
 	@ExceptionHandler(ConstraintViolationException.class)
 	ProblemDetail handleConstraintViolation(ConstraintViolationException exception) {
+		return problem(HttpStatus.BAD_REQUEST, "Request fields must be valid");
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ProblemDetail handleTypeMismatch() {
 		return problem(HttpStatus.BAD_REQUEST, "Request fields must be valid");
 	}
 

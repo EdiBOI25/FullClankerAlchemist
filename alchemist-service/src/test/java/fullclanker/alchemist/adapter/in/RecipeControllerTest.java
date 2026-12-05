@@ -1,14 +1,20 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.Credentials;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
+import fullclanker.alchemist.domain.model.Role;
 import fullclanker.alchemist.domain.model.User;
+import fullclanker.alchemist.domain.port.in.CreateUser;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.RecipeRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -27,8 +33,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional
 class RecipeControllerTest {
 
+	private static final String ADMIN = "boss";
+
 	@Autowired
 	private MockMvcTester mvc;
+
+	@Autowired
+	private CreateUser createUser;
 
 	@Autowired
 	private ItemRepository items;
@@ -41,6 +52,11 @@ class RecipeControllerTest {
 
 	@Autowired
 	private UserItemRepository userItems;
+
+	@BeforeEach
+	void createAdmin() {
+		createUser.create(new Credentials(ADMIN, TestPlayer.PASSWORD), Role.ADMIN);
+	}
 
 	@Test
 	void getRecipesReturnsEmptyListWhenNoRecipesExist() {
@@ -55,10 +71,12 @@ class RecipeControllerTest {
 		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
 		Item water = items.findByNameIgnoreCase("water").orElseThrow();
 		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
-		recipes.saveAndFlush(new Recipe(fire, water, steam));
+		Recipe recipe = recipes.saveAndFlush(new Recipe(fire, water, steam));
 
 		var json = assertThat(mvc.get().uri("/recipes")).hasStatusOk().bodyJson();
 
+		json.extractingPath("$[0]").asMap().containsOnlyKeys("id", "itemA", "itemB", "result", "discoveredBy");
+		json.extractingPath("$[0].id").isEqualTo(recipe.getId().intValue());
 		json.extractingPath("$[0].itemA").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[0].itemB").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
 		json.extractingPath("$[0].result").asMap().containsOnlyKeys("id", "name", "emoji", "iconUrl", "tags", "discoveredBy");
@@ -341,6 +359,81 @@ class RecipeControllerTest {
 				.hasStatusOk()
 				.bodyJson()
 				.extractingPath("$").asArray().isEmpty();
+	}
+
+	@Test
+	void adminDeletesOnlyTheRecipe() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		userItems.addIfMissing(users.findByUsernameIgnoreCase(TestPlayer.OTHER_USERNAME).orElseThrow(), steam);
+		Recipe recipe = recipes.saveAndFlush(new Recipe(fire, water, steam));
+
+		assertThat(deleteAsAdmin(recipe.getId()))
+				.hasStatus(204)
+				.body().isEmpty();
+
+		assertThat(mvc.get().uri("/recipes").param("scope", "all"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$").asArray().isEmpty();
+		for (String owner : new String[] {TestPlayer.USERNAME, TestPlayer.OTHER_USERNAME}) {
+			assertThat(mvc.get().uri("/items").header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(owner)))
+					.hasStatusOk()
+					.bodyJson()
+					.extractingPath("$[*].name").asArray().contains("steam");
+		}
+	}
+
+	@Test
+	void unknownIdReturnsNotFoundProblemDetail() {
+		assertThat(deleteAsAdmin(999_999L))
+				.hasStatus(404)
+				.hasContentType("application/problem+json")
+				.bodyJson()
+				.extractingPath("$.detail").isEqualTo("Unknown recipe: 999999");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"abc", "0", "-1", "1.5", "99999999999999999999"})
+	void badIdReturnsBadRequestProblemDetail(String id) {
+		assertThat(mvc.delete().uri("/recipes/" + id)
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(ADMIN)))
+				.hasStatus(400)
+				.hasContentType("application/problem+json");
+	}
+
+	@Test
+	void deletingTwiceReturnsNoContentThenNotFound() {
+		Recipe recipe = saveFireWaterSteam();
+
+		assertThat(deleteAsAdmin(recipe.getId())).hasStatus(204);
+		assertThat(deleteAsAdmin(recipe.getId())).hasStatus(404);
+	}
+
+	@Test
+	void userCannotDeleteAndRecipeStays() {
+		Recipe recipe = saveFireWaterSteam();
+
+		assertThat(mvc.delete().uri("/recipes/{id}", recipe.getId()))
+				.hasStatus(403)
+				.hasContentType("application/problem+json");
+		assertThat(mvc.get().uri("/recipes").param("scope", "all"))
+				.hasStatusOk()
+				.bodyJson()
+				.extractingPath("$[*].result.name").asArray().containsExactly("steam");
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder deleteAsAdmin(Long id) {
+		return mvc.delete().uri("/recipes/{id}", id)
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(ADMIN));
+	}
+
+	private Recipe saveFireWaterSteam() {
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item steam = saveItemOwnedBy(TestPlayer.USERNAME, new Item("steam", "🌫️", Set.of()));
+		return recipes.saveAndFlush(new Recipe(fire, water, steam));
 	}
 
 	private Item saveItemOwnedBy(String username, Item item) {

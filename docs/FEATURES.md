@@ -14,7 +14,7 @@
 - [x] Each item has one or more tags and an emoji; an Iconify icon is optional
 - [ ] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
 - [ ] Chat remembers the conversation and answers in a chosen tone or role
-- [ ] Admin can delete a bad recipe
+- [x] Admin can delete a bad recipe
 
 # Non-functional features
 
