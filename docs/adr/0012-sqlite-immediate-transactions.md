@@ -8,6 +8,7 @@ Two concurrent first combines of the same pair, or of two pairs that produce the
 ## Decision
 - sqlite-jdbc starts every transaction with `BEGIN IMMEDIATE` (`spring.datasource.hikari.data-source-properties.transaction_mode=IMMEDIATE`). It takes the write lock up front, so a second writer waits (sqlite-jdbc's busy timeout, 3 s) and then sees the first one's rows.
 - `CombineService` calls the AI outside the transaction, then re-checks the pair and the item name inside it.
+- Adding an item to a collection is one native `insert … on conflict do nothing` (`UserItemRepository.addIfMissing`), an exception to ORM-first: one statement with no select or entity load, and its row count says whether the item was new for the user. A JPA exists-then-`save` in the same transaction would also be safe, but takes two statements.
 - `CombineServiceConcurrencyTest` runs both races against a file DB.
 
 ## Consequences
