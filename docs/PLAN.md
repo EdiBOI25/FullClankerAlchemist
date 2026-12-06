@@ -75,6 +75,6 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 
 ## Not planned
 - Drag-and-drop website (belongs in a frontend repo)
-- Reset game, hints, Openverse photos
+- Reset game, a hint system (beyond the chat's labelled guesses), Openverse photos
 - CI
 - `user_recipe` table, personal access tokens or OAuth for MCP clients, gateway, circuit breaker
