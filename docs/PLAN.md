@@ -47,11 +47,12 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #65 feat: admin-only `DELETE /recipes/{id}` (recipes expose their id)
 
 ## Phase 6 – Chat
-- [ ] feat: `GameTools` (`list_items` and `get_recipe` with `scope`, plus `combine`)
-- [ ] feat: `POST /chat {message, tone}` using `GameTools`
-- [ ] feat: chat memory per user
-- [ ] feat: tone or role in the system prompt
-- [ ] test: AI-judged tests (Spring AI evaluator) for the generation and the chat, live only
+- [x] #77 docs: ADR-0014 chat details (tools, limits, memory, streaming)
+- [ ] #79 feat: `GameTools` (`list_items`, `get_recipes` and `combine` with `scope`, acting as the logged-in user)
+- [ ] #80 feat: `POST /chat {message, tone}` using `GameTools` (tone `FRIENDLY`, `SERIOUS` or `WIZARD`)
+- [ ] #81 feat: chat memory per user (JPA store, `DELETE /chat`, one message at a time)
+- [ ] #82 test: AI-judged tests (Spring AI evaluators) for the generation and the chat, live only
+- [ ] #83 feat: stream chat replies as server-sent events
 
 ## Phase 7 – RAG with Chroma
 - [ ] docs: research the embedding model, ADR for Chroma
@@ -74,6 +75,6 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 
 ## Not planned
 - Drag-and-drop website (belongs in a frontend repo)
-- Reset game, hints, Openverse photos
+- Reset game, a hint system (beyond the chat's labelled guesses), Openverse photos
 - CI
 - `user_recipe` table, personal access tokens or OAuth for MCP clients, gateway, circuit breaker

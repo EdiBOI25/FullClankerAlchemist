@@ -29,15 +29,15 @@
 - [ ] Vector store can be rebuilt from the DB if it is lost
 - [ ] Every input is validated where it enters a service: REST requests, AI results, calls between services, entities
 - [ ] Every behaviour is tested, failure paths included; AI generation and chat are tested with a mocked model, live, and judged by an AI evaluator
-- [ ] Observability: health and metrics in every service, one trace per request across services (Zipkin), trace id in the logs
+- [x] Observability: health and metrics in every service, one trace per request across services (Zipkin), trace id in the logs
 - [ ] Resilience: a timeout on every outbound call, retries that don't stack, fallbacks
 
 # Project requirements
 
 From the teacher, see [teacher-requirements.txt](teacher-requirements.txt):
 
-- [ ] **Mark 5:** Spring AI with at least one AI service; microservices architecture ([ADR-0010](adr/0010-microservices.md))
-- [ ] **Mark 6:** validation of at least 10 fields (we validate every input), at least 10 unit tests with at least one mocked dependency, Docker with a `compose.yaml` running several containers
+- [x] **Mark 5:** Spring AI with at least one AI service; microservices architecture ([ADR-0010](adr/0010-microservices.md))
+- [x] **Mark 6:** validation of at least 10 fields (we validate every input), at least 10 unit tests with at least one mocked dependency, Docker with a `compose.yaml` running several containers
 - [ ] **Mark 7:** context-aware, parameterized AI: chat remembers previous messages and answers in a chosen tone or role
 - [ ] **Mark 8:** RAG pipeline with Spring AI and Chroma
 - [x] **Mark 9:** Spring Security: sign up, login, logout, roles ([ADR-0011](adr/0011-accounts-and-per-user-collections.md))
