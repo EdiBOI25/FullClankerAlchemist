@@ -247,10 +247,12 @@ class RecipeRepositoryTest {
 		}
 	}
 
-	/** Saves three recipes alice owns, over tagged, discovered items; returns fire. */
+	/** Saves three recipes alice owns; recipe and item discoverers differ. Returns fire. */
 	private Item saveRecipesWithTagsAndDiscoverers() {
 		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
 		User bob = users.saveAndFlush(new User("bob", "h".repeat(60), Role.USER));
+		User carol = users.saveAndFlush(new User("carol", "h".repeat(60), Role.USER));
+		User dave = users.saveAndFlush(new User("dave", "h".repeat(60), Role.USER));
 		Tag hot = tags.saveAndFlush(new Tag("hot"));
 		Tag wet = tags.saveAndFlush(new Tag("wet"));
 		Item fire = items.saveAndFlush(new Item("fire", null, Set.of(hot)));
@@ -260,9 +262,9 @@ class RecipeRepositoryTest {
 		Item obsidian = items.saveAndFlush(new Item("obsidian", null, Set.of(wet), bob));
 		Item cloud = items.saveAndFlush(new Item("cloud", null, Set.of(wet), alice));
 		owns(alice, fire, water, steam, lava, obsidian, cloud);
-		recipes.saveAndFlush(new Recipe(fire, water, steam, alice));
-		recipes.saveAndFlush(new Recipe(fire, lava, obsidian, bob));
-		recipes.saveAndFlush(new Recipe(steam, water, cloud, alice));
+		recipes.saveAndFlush(new Recipe(fire, water, steam, carol));
+		recipes.saveAndFlush(new Recipe(fire, lava, obsidian, dave));
+		recipes.saveAndFlush(new Recipe(steam, water, cloud, carol));
 		return fire;
 	}
 
