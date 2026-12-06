@@ -111,7 +111,7 @@ mcp-server/
 
 ## Database
 
-SQLite file owned by `alchemist-service`, see [ADR-0001](adr/0001-sqlite-database.md). Hibernate generates the schema from the entities, foreign keys enforced, see [ADR-0008](adr/0008-hibernate-generated-schema.md).
+SQLite file owned by `alchemist-service`, see [ADR-0001](adr/0001-sqlite-database.md). Hibernate generates the schema from the entities, foreign keys enforced, see [ADR-0008](adr/0008-hibernate-generated-schema.md). `hibernate.default_batch_fetch_size=100` loads lazy associations in batches, so listing recipes takes a few queries instead of one per item, user and tag set.
 
 | Table | Columns |
 |---|---|
