@@ -1,27 +1,36 @@
 package fullclanker.alchemist.domain.port.out;
 
 import jakarta.persistence.EntityManager;
+import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Role;
+import fullclanker.alchemist.domain.model.Tag;
 import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.model.UserItem;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@DataJpaTest
+@DataJpaTest(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class RecipeRepositoryTest {
 
 	@Autowired
 	private ItemRepository items;
+
+	@Autowired
+	private TagRepository tags;
 
 	@Autowired
 	private RecipeRepository recipes;
@@ -109,6 +118,34 @@ class RecipeRepositoryTest {
 	}
 
 	@Test
+	void listingAllRecipesLoadsItemsUsersAndTagsInBatches() {
+		saveRecipesWithTagsAndDiscoverers();
+
+		assertThat(statementsToList(() -> recipes.findAllByOrderByIdAsc())).isLessThanOrEqualTo(4);
+	}
+
+	@Test
+	void listingOwnedRecipesLoadsItemsUsersAndTagsInBatches() {
+		saveRecipesWithTagsAndDiscoverers();
+
+		assertThat(statementsToList(() -> recipes.findAllOwnedBy("alice"))).isLessThanOrEqualTo(4);
+	}
+
+	@Test
+	void listingRecipesInvolvingAnItemLoadsItemsUsersAndTagsInBatches() {
+		Item fire = saveRecipesWithTagsAndDiscoverers();
+
+		assertThat(statementsToList(() -> recipes.findAllInvolving(fire.getId()))).isLessThanOrEqualTo(4);
+	}
+
+	@Test
+	void listingOwnedRecipesInvolvingAnItemLoadsItemsUsersAndTagsInBatches() {
+		Item fire = saveRecipesWithTagsAndDiscoverers();
+
+		assertThat(statementsToList(() -> recipes.findAllOwnedByInvolving("alice", fire.getId()))).isLessThanOrEqualTo(4);
+	}
+
+	@Test
 	void recipeCanBeFoundByIngredientPair() {
 		Item fire = saveItem("fire");
 		Item water = saveItem("water");
@@ -188,6 +225,35 @@ class RecipeRepositoryTest {
 		for (Item item : owned) {
 			userItems.saveAndFlush(new UserItem(user, item));
 		}
+	}
+
+	/** Saves three recipes alice owns, over tagged, discovered items; returns fire. */
+	private Item saveRecipesWithTagsAndDiscoverers() {
+		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
+		User bob = users.saveAndFlush(new User("bob", "h".repeat(60), Role.USER));
+		Tag hot = tags.saveAndFlush(new Tag("hot"));
+		Tag wet = tags.saveAndFlush(new Tag("wet"));
+		Item fire = items.saveAndFlush(new Item("fire", null, Set.of(hot)));
+		Item water = items.saveAndFlush(new Item("water", null, Set.of(wet)));
+		Item steam = items.saveAndFlush(new Item("steam", null, Set.of(hot, wet), alice));
+		Item lava = items.saveAndFlush(new Item("lava", null, Set.of(hot), bob));
+		Item obsidian = items.saveAndFlush(new Item("obsidian", null, Set.of(wet), bob));
+		Item cloud = items.saveAndFlush(new Item("cloud", null, Set.of(wet), alice));
+		owns(alice, fire, water, steam, lava, obsidian, cloud);
+		recipes.saveAndFlush(new Recipe(fire, water, steam, alice));
+		recipes.saveAndFlush(new Recipe(fire, lava, obsidian, bob));
+		recipes.saveAndFlush(new Recipe(steam, water, cloud, alice));
+		return fire;
+	}
+
+	/** Statements prepared to run the query and map its recipes. */
+	private long statementsToList(Supplier<List<Recipe>> query) {
+		entityManager.clear();
+		Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+		statistics.clear();
+		List<RecipeDto> listed = query.get().stream().map(RecipeDto::from).toList();
+		assertThat(listed).isNotEmpty();
+		return statistics.getPrepareStatementCount();
 	}
 
 }
