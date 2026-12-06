@@ -22,6 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -58,7 +60,7 @@ class CombineServiceTest {
 	@Autowired
 	private UserRepository users;
 
-	@Autowired
+	@MockitoSpyBean
 	private UserItemRepository userItems;
 
 	@Autowired
@@ -308,6 +310,21 @@ class CombineServiceTest {
 		assertThat(result.newForUser()).isTrue();
 		assertThat(collectionRows(OTHER, "steam")).isEqualTo(1);
 		verify(generator, times(1)).generate(any(), any());
+	}
+
+	@Test
+	void knownPairWhoseResultWasAddedSinceTheOwnershipCheckIsNotNewForUser() {
+		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		combine.combine(PLAYER, "fire", "water");
+		User other = users.findByUsernameIgnoreCase(OTHER).orElseThrow();
+		Item steam = items.findByNameIgnoreCase("steam").orElseThrow();
+		userItems.addIfMissing(other, steam);
+		doReturn(false).when(userItems).existsByUser_IdAndItem_Id(other.getId(), steam.getId());
+
+		CombineResult result = combine.combine(OTHER, "water", "fire");
+
+		assertThat(result.newForUser()).isFalse();
+		assertThat(collectionRows(OTHER, "steam")).isEqualTo(1);
 	}
 
 	@Test
