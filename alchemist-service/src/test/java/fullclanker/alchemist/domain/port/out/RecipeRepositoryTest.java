@@ -118,6 +118,26 @@ class RecipeRepositoryTest {
 	}
 
 	@Test
+	void ownedRecipesInvolvingAnItemListThoseThatMakeItFirstThenThoseThatUseItEachById() {
+		User alice = users.saveAndFlush(new User("alice", "h".repeat(60), Role.USER));
+		Item fire = saveItem("fire");
+		Item water = saveItem("water");
+		Item steam = saveItem("steam");
+		Item cloud = saveItem("cloud");
+		Item rain = saveItem("rain");
+		owns(alice, fire, water, steam, cloud, rain);
+		Recipe usesFirst = recipes.saveAndFlush(new Recipe(steam, water, cloud));
+		Recipe makesFirst = recipes.saveAndFlush(new Recipe(fire, water, steam));
+		Recipe usesSecond = recipes.saveAndFlush(new Recipe(steam, steam, rain));
+		Recipe makesSecond = recipes.saveAndFlush(new Recipe(fire, fire, steam));
+		entityManager.clear();
+
+		assertThat(recipes.findAllOwnedByInvolving("alice", steam.getId()))
+				.extracting(Recipe::getId)
+				.containsExactly(makesFirst.getId(), makesSecond.getId(), usesFirst.getId(), usesSecond.getId());
+	}
+
+	@Test
 	void listingAllRecipesLoadsItemsUsersAndTagsInBatches() {
 		saveRecipesWithTagsAndDiscoverers();
 
