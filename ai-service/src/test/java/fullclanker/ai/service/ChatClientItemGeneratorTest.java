@@ -69,6 +69,28 @@ class ChatClientItemGeneratorTest {
 	}
 
 	@Test
+	void systemPromptAsksForEnglishNameAndTags() {
+		reply("""
+				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
+				""");
+
+		generator.generate("fire", "water");
+
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model).call(prompt.capture());
+		assertThat(prompt.getValue().getSystemMessage().getText()).contains("name in English", "tags in English");
+	}
+
+	@Test
+	void nonAsciiNameIsAccepted() {
+		reply(item("Piña Colada", "🍹", quoted("drink", "sweet")));
+
+		GeneratedItem item = generator.generate("pineapple", "rum");
+
+		assertThat(item).isEqualTo(new GeneratedItem("Piña Colada", "🍹", List.of("drink", "sweet")));
+	}
+
+	@Test
 	void providerFailureBecomesItemGenerationException() {
 		RuntimeException failure = new RuntimeException("503 from provider");
 		when(model.getOptions()).thenReturn(ChatOptions.builder().build());
