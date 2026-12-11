@@ -28,6 +28,8 @@ Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outs
 | `Recipe N (A + B -> X) deleted by admin` | an admin deleted that recipe; the next combine of A + B asks the AI again |
 | `AI result generation failed for A + B; retrying` | the AI call failed (bad key, timeout, rate limit) or returned an invalid item; `ai-service` tries once more |
 | `AI service unavailable for A + B; retrying` | `alchemist-service` can't reach `ai-service` and tries once more; if that fails too, the request returns 503 |
+| `Chat message from alice (tone=…, toolCalls=…, combined=…, outcome=ok\|failed, duration=… ms)` | one chat message; never its text or the reply |
+| `Chat failed` (WARN, with a stack trace) | the chat model failed or returned nothing; the request returned 502 |
 | `Dropped N spans due to ConnectException` | Zipkin isn't reachable; for local runs start it with `docker compose up -d zipkin` |
 | `[SQLITE_CANTOPEN] Unable to open the database file` | the data folder isn't writable; see [SELF-HOSTING.md](SELF-HOSTING.md) step 3 |
 | `Could not check credentials` | a login or Basic request couldn't look up the user (e.g. the database stayed locked); the request returns 500 |
