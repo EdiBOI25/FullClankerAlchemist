@@ -35,14 +35,12 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -111,12 +109,6 @@ class GameToolsTest {
 
 	@MockitoBean
 	private ItemGenerator generator;
-
-	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
-	private int springMaxToolCalls;
-
-	@Value("${spring.ai.tools.limits.max-calls-per-tool.combine}")
-	private int springMaxCombines;
 
 	@BeforeEach
 	void createWorld() {
@@ -433,46 +425,32 @@ class GameToolsTest {
 	}
 
 	@Test
-	void theSixthCallInAMessageReachesTheModelAsOurLimitError() {
-		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), Collections.nCopies(6, toolCall("list_items", "{}")));
+	void everyCallPastTheLimitInAMessageReachesTheModelAsOurLimitError() {
+		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), Collections.nCopies(8, toolCall("list_items", "{}")));
 
-		assertThat(responses).hasSize(6);
-		assertThat(responses.get(4).responseData()).contains("\"name\":\"steam\"");
-		assertThat(responses.get(5).responseData()).isEqualTo("{\"error\":\"" + LIMIT.error() + "\"}");
+		assertThat(responses).hasSize(8);
+		assertThat(responses.subList(0, 5))
+				.allSatisfy(response -> assertThat(response.responseData()).contains("\"name\":\"steam\""));
+		assertThat(responses.subList(5, 8)).extracting(ToolResponse::responseData)
+				.containsOnly("{\"error\":\"" + LIMIT.error() + "\"}");
 	}
 
 	@Test
-	void aSeventhCallInAMessageFailsTheRequest() {
-		assertThatThrownBy(() -> runToolCalls(contextOf(PLAYER), Collections.nCopies(7, toolCall("list_items", "{}"))))
-				.isInstanceOf(ToolCallLimitExceededException.class);
-	}
-
-	@Test
-	void theSecondCombineInAMessageReachesTheModelAsOurLimitError() {
+	void everyCombinePastTheLimitInAMessageReachesTheModelAsOurLimitError() {
 		ChatTurn turn = new ChatTurn(PLAYER);
 
 		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()), List.of(
 				toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
-				toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}")));
+				toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}"),
+				toolCall("combine", "{\"a\":\"water\",\"b\":\"air\"}")));
 
+		assertThat(responses).hasSize(3);
 		assertThat(responses.get(0).responseData()).contains("\"name\":\"steam\"");
-		assertThat(responses.get(1).responseData()).isEqualTo("{\"error\":\"" + COMBINE_LIMIT.error() + "\"}");
+		assertThat(responses.subList(1, 3)).extracting(ToolResponse::responseData)
+				.containsOnly("{\"error\":\"" + COMBINE_LIMIT.error() + "\"}");
 		verifyNoInteractions(generator);
 		assertThat(turn.combined()).extracting(result -> result.item().name()).containsExactly("steam");
 		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
-	}
-
-	@Test
-	void aThirdCombineInAMessageFailsTheRequest() {
-		assertThatThrownBy(() -> runToolCalls(contextOf(PLAYER),
-				Collections.nCopies(3, toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"))))
-				.isInstanceOf(ToolCallLimitExceededException.class);
-	}
-
-	@Test
-	void springAisLimitsAreOneAboveOursSoOurLimitErrorReachesTheModelFirst() {
-		assertThat(springMaxToolCalls).isEqualTo(ChatTurn.MAX_TOOL_CALLS + 1);
-		assertThat(springMaxCombines).isEqualTo(ChatTurn.MAX_COMBINES + 1);
 	}
 
 	@Test
