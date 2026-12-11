@@ -1,5 +1,9 @@
 package fullclanker.alchemist.adapter.in;
 
+import fullclanker.alchemist.domain.dto.CombineResult;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -13,9 +17,15 @@ public final class ChatTurn {
 
 	static final int MAX_TOOL_CALLS = 5;
 
+	static final int MAX_COMBINES = 1;
+
 	private final String username;
 
 	private int toolCalls;
+
+	private int combines;
+
+	private final List<CombineResult> combined = new ArrayList<>();
 
 	public ChatTurn(String username) {
 		this.username = Objects.requireNonNull(username, "username");
@@ -30,6 +40,11 @@ public final class ChatTurn {
 		return toolCalls;
 	}
 
+	/** The results of this message's successful combines, in order; empty when none succeeded. */
+	public synchronized List<CombineResult> combined() {
+		return List.copyOf(combined);
+	}
+
 	/** The tool context to give the chat client for this message. */
 	public Map<String, Object> toolContext() {
 		return Map.of(CONTEXT_KEY, this);
@@ -42,6 +57,19 @@ public final class ChatTurn {
 		}
 		toolCalls++;
 		return true;
+	}
+
+	/** Takes one of the message's combines, or returns false when none are left. */
+	synchronized boolean tryCountCombine() {
+		if (combines >= MAX_COMBINES) {
+			return false;
+		}
+		combines++;
+		return true;
+	}
+
+	synchronized void addCombined(CombineResult result) {
+		combined.add(result);
 	}
 
 }

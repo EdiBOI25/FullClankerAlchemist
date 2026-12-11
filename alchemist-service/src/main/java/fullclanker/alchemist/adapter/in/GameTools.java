@@ -1,6 +1,11 @@
 package fullclanker.alchemist.adapter.in;
 
+import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.Scope;
+import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
+import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.in.FindItems;
 import fullclanker.alchemist.domain.port.in.FindRecipes;
 import org.springframework.ai.chat.model.ToolContext;
@@ -28,9 +33,12 @@ public class GameTools {
 
 	private final FindRecipes findRecipes;
 
-	public GameTools(FindItems findItems, FindRecipes findRecipes) {
+	private final CombineItems combineItems;
+
+	public GameTools(FindItems findItems, FindRecipes findRecipes, CombineItems combineItems) {
 		this.findItems = findItems;
 		this.findRecipes = findRecipes;
+		this.combineItems = combineItems;
 	}
 
 	/** A tool's answer when its call can't be done; the model reads the message and can try something else. */
@@ -74,6 +82,27 @@ public class GameTools {
 		});
 	}
 
+	@Tool(name = "combine", description = """
+			Combines two items from the player's collection and adds the result to it. \
+			Use it only when the player clearly asks to combine; at most one combine per message. \
+			Returns the item, newForUser (the player didn't own it before) and firstDiscovery (nobody had made it before).""")
+	public Object combine(
+			@ToolParam(description = "First item name as stored, in English") String a,
+			@ToolParam(description = "Second item name as stored, in English; may be the same item again") String b,
+			ToolContext toolContext) {
+		ChatTurn turn = turnOf(toolContext);
+		return counted(turn, () -> {
+			String nameA = normalizedItem(a);
+			String nameB = normalizedItem(b);
+			if (!turn.tryCountCombine()) {
+				return new ToolError("Limit reached: at most " + ChatTurn.MAX_COMBINES + " combine per message");
+			}
+			CombineResult result = combineItems.combine(turn.username(), nameA, nameB);
+			turn.addCombined(result);
+			return result;
+		});
+	}
+
 	/** No ChatTurn means the chat endpoint didn't pass one: a bug in our code that the model can't fix, so it fails the request. */
 	private static ChatTurn turnOf(ToolContext toolContext) {
 		if (toolContext != null && toolContext.getContext().get(ChatTurn.CONTEXT_KEY) instanceof ChatTurn turn) {
@@ -89,14 +118,15 @@ public class GameTools {
 		}
 		try {
 			return call.get();
-		} catch (IllegalArgumentException exception) {
+		} catch (IllegalArgumentException | ItemNotFoundException | ItemGenerationException
+				| AiServiceUnavailableException exception) {
 			return new ToolError(exception.getMessage());
 		}
 	}
 
 	/** Strips surrounding whitespace, then requires 1 to 50 characters, like GET /recipes. */
 	private static String normalizedItem(String item) {
-		String name = item.strip();
+		String name = item == null ? "" : item.strip();
 		if (name.isEmpty() || name.length() > MAX_ITEM_NAME_LENGTH) {
 			throw new IllegalArgumentException("Item must be 1 to " + MAX_ITEM_NAME_LENGTH + " characters");
 		}
