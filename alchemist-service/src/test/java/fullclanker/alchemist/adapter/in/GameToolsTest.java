@@ -1,0 +1,568 @@
+package fullclanker.alchemist.adapter.in;
+
+import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.adapter.in.GameTools.ToolError;
+import fullclanker.alchemist.domain.dto.CombineResult;
+import fullclanker.alchemist.domain.dto.GeneratedItem;
+import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.RecipeDto;
+import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
+import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.model.Item;
+import fullclanker.alchemist.domain.model.Recipe;
+import fullclanker.alchemist.domain.model.Tag;
+import fullclanker.alchemist.domain.model.User;
+import fullclanker.alchemist.domain.port.in.CombineItems;
+import fullclanker.alchemist.domain.port.in.FindItems;
+import fullclanker.alchemist.domain.port.in.FindRecipes;
+import fullclanker.alchemist.domain.port.out.ItemGenerator;
+import fullclanker.alchemist.domain.port.out.ItemRepository;
+import fullclanker.alchemist.domain.port.out.RecipeRepository;
+import fullclanker.alchemist.domain.port.out.TagRepository;
+import fullclanker.alchemist.domain.port.out.UserItemRepository;
+import fullclanker.alchemist.domain.port.out.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage.ToolResponse;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.model.tool.ToolCallingManager;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.execution.ToolExecutionException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * Every test starts from the same world (see {@link #createWorld()}):
+ * <ul>
+ * <li>both players own the base items: fire (hot), water (fluid), earth (solid), air (gas)</li>
+ * <li>player also owns steam (gas, hot), from fire + water</li>
+ * <li>other also owns lava (hot, fluid), from fire + earth, and obsidian (solid), from water + lava</li>
+ * </ul>
+ * The obsidian recipe is saved before the lava one, so listing the recipes that make lava first isn't just id order.
+ */
+@SpringBootTest
+@Import(TestPlayer.class)
+@Transactional
+class GameToolsTest {
+
+	private static final String PLAYER = TestPlayer.USERNAME;
+	private static final String OTHER = TestPlayer.OTHER_USERNAME;
+
+	private static final List<String> PLAYER_ITEMS = List.of("fire", "water", "earth", "air", "steam");
+	private static final List<String> OTHER_ITEMS = List.of("fire", "water", "earth", "air", "lava", "obsidian");
+	private static final List<String> ALL_ITEMS = List.of("fire", "water", "earth", "air", "steam", "lava", "obsidian");
+
+	private static final ToolError BAD_ITEM = new ToolError("Item must be 1 to 50 characters");
+	private static final ToolError BAD_TAG = new ToolError("Tag fields must be valid");
+	private static final ToolError BAD_SCOPE = new ToolError("Scope must be mine or all");
+	private static final ToolError LIMIT = new ToolError("Limit reached: at most 5 tool calls per message");
+	private static final ToolError COMBINE_LIMIT = new ToolError("Limit reached: at most 1 combine per message");
+
+	@Autowired
+	private GameTools tools;
+
+	@Autowired
+	private ToolCallingManager toolCallingManager;
+
+	@Autowired
+	private ItemRepository items;
+
+	@Autowired
+	private TagRepository tags;
+
+	@Autowired
+	private RecipeRepository recipes;
+
+	@Autowired
+	private UserRepository users;
+
+	@Autowired
+	private UserItemRepository userItems;
+
+	@MockitoBean
+	private ItemGenerator generator;
+
+	@BeforeEach
+	void createWorld() {
+		User player = users.findByUsernameIgnoreCase(PLAYER).orElseThrow();
+		User other = users.findByUsernameIgnoreCase(OTHER).orElseThrow();
+		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
+		Item water = items.findByNameIgnoreCase("water").orElseThrow();
+		Item earth = items.findByNameIgnoreCase("earth").orElseThrow();
+
+		Item steam = saveItemOwnedBy(player, new Item("steam", "🌫️", Set.of(tag("gas"), tag("hot")), player));
+		Item lava = saveItemOwnedBy(other, new Item("lava", "🌋", Set.of(tag("hot"), tag("fluid")), other));
+		Item obsidian = saveItemOwnedBy(other, new Item("obsidian", "🪨", Set.of(tag("solid")), other));
+
+		recipes.saveAndFlush(new Recipe(fire, water, steam, player));
+		recipes.saveAndFlush(new Recipe(water, lava, obsidian, other));
+		recipes.saveAndFlush(new Recipe(fire, earth, lava, other));
+	}
+
+	// list_items
+
+	@Test
+	void listItemsDefaultsToMyCollection() {
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"mine", "MINE", " Mine "})
+	void listItemsWithScopeMineListsMyCollection(String scope) {
+		assertThat(itemNames(tools.listItems(scope, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"all", "ALL", " All "})
+	void listItemsWithScopeAllListsEveryItem(String scope) {
+		assertThat(itemNames(tools.listItems(scope, null, contextOf(PLAYER)))).isEqualTo(ALL_ITEMS);
+	}
+
+	@Test
+	void listItemsKeepsMyItemsWithEveryTag() {
+		assertThat(itemNames(tools.listItems(null, List.of("hot"), contextOf(PLAYER))))
+				.containsExactly("fire", "steam");
+		assertThat(itemNames(tools.listItems(null, List.of(" HOT ", "Gas"), contextOf(PLAYER))))
+				.containsExactly("steam");
+	}
+
+	@Test
+	void listItemsWithScopeAllKeepsEveryItemWithEveryTag() {
+		assertThat(itemNames(tools.listItems("all", List.of("hot"), contextOf(PLAYER))))
+				.containsExactly("fire", "steam", "lava");
+		assertThat(itemNames(tools.listItems("all", List.of("hot", "fluid"), contextOf(PLAYER))))
+				.containsExactly("lava");
+	}
+
+	@Test
+	void listItemsWithNoTagsListsTheWholeScope() {
+		assertThat(itemNames(tools.listItems(null, List.of(), contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "   ", "abcdefghijklmnopqrstuvwxyzabcde"})
+	void listItemsRejectsABlankOrTooLongTag(String tag) {
+		assertThat(tools.listItems(null, List.of("hot", tag), contextOf(PLAYER))).isEqualTo(BAD_TAG);
+	}
+
+	@Test
+	void listItemsRejectsANullTag() {
+		assertThat(tools.listItems(null, Arrays.asList("hot", null), contextOf(PLAYER))).isEqualTo(BAD_TAG);
+	}
+
+	@Test
+	void listItemsAcceptsA30CharacterTag() {
+		assertThat(tools.listItems(null, List.of("abcdefghijklmnopqrstuvwxyzabcd"), contextOf(PLAYER)))
+				.isEqualTo(List.of());
+	}
+
+	@Test
+	void listItemsRejectsAnUnknownScope() {
+		assertThat(tools.listItems("everyone", null, contextOf(PLAYER))).isEqualTo(BAD_SCOPE);
+	}
+
+	// get_recipes
+
+	@Test
+	void getRecipesDefaultsToMyRecipes() {
+		assertThat(recipeResults(tools.getRecipes(null, null, contextOf(PLAYER)))).containsExactly("steam");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"all", "ALL", " All "})
+	void getRecipesWithScopeAllListsEveryRecipe(String scope) {
+		assertThat(recipeResults(tools.getRecipes(null, scope, contextOf(PLAYER))))
+				.containsExactly("steam", "obsidian", "lava");
+	}
+
+	@Test
+	void getRecipesForAnItemListsTheRecipesThatMakeItFirst() {
+		assertThat(recipeResults(tools.getRecipes(" Lava ", "all", contextOf(PLAYER))))
+				.containsExactly("lava", "obsidian");
+	}
+
+	@Test
+	void getRecipesForAnItemWithScopeMineListsOnlyMyRecipes() {
+		assertThat(recipeResults(tools.getRecipes("water", null, contextOf(PLAYER)))).containsExactly("steam");
+		assertThat(tools.getRecipes("lava", null, contextOf(PLAYER))).isEqualTo(List.of());
+	}
+
+	@Test
+	void getRecipesForAnUnknownItemIsEmpty() {
+		assertThat(tools.getRecipes("unknown", "all", contextOf(PLAYER))).isEqualTo(List.of());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "   ", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxy"})
+	void getRecipesRejectsABlankOrTooLongItem(String item) {
+		assertThat(tools.getRecipes(item, null, contextOf(PLAYER))).isEqualTo(BAD_ITEM);
+	}
+
+	@Test
+	void getRecipesAcceptsA50CharacterItem() {
+		assertThat(tools.getRecipes("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx", null, contextOf(PLAYER)))
+				.isEqualTo(List.of());
+	}
+
+	@Test
+	void getRecipesRejectsAnUnknownScope() {
+		assertThat(tools.getRecipes(null, "everyone", contextOf(PLAYER))).isEqualTo(BAD_SCOPE);
+	}
+
+	// combine
+
+	@Test
+	void combiningANewPairAddsTheResultAndCollectsIt() {
+		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		CombineResult result = combineResult(tools.combine("Earth", " water ", new ToolContext(turn.toolContext())));
+
+		assertThat(result.item().name()).isEqualTo("Mud");
+		assertThat(result.newForUser()).isTrue();
+		assertThat(result.firstDiscovery()).isTrue();
+		assertThat(turn.combined()).containsExactly(result);
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER))))
+				.containsExactly("fire", "water", "earth", "air", "steam", "Mud");
+	}
+
+	@Test
+	void combiningAKnownRecipeIDontOwnTheResultOfAddsItWithoutTheAi() {
+		CombineResult result = combineResult(tools.combine("fire", "earth", contextOf(PLAYER)));
+
+		assertThat(result.item().name()).isEqualTo("lava");
+		assertThat(result.newForUser()).isTrue();
+		assertThat(result.firstDiscovery()).isFalse();
+		verifyNoInteractions(generator);
+	}
+
+	@Test
+	void combiningAKnownRecipeIAlreadyOwnTheResultOfChangesNothing() {
+		CombineResult result = combineResult(tools.combine("water", "fire", contextOf(PLAYER)));
+
+		assertThat(result.item().name()).isEqualTo("steam");
+		assertThat(result.newForUser()).isFalse();
+		assertThat(result.firstDiscovery()).isFalse();
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void combiningAnItemIDontOwnIsReportedAsUnknown() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		assertThat(tools.combine("lava", "water", new ToolContext(turn.toolContext())))
+				.isEqualTo(new ToolError("Unknown item: lava"));
+		assertThat(turn.combined()).isEmpty();
+		verifyNoInteractions(generator);
+	}
+
+	@Test
+	void combiningAnUnknownItemIsReported() {
+		assertThat(tools.combine("water", "watr", contextOf(PLAYER))).isEqualTo(new ToolError("Unknown item: watr"));
+		verifyNoInteractions(generator);
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {"   ", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxy"})
+	void combineRejectsAMissingBlankOrTooLongName(String name) {
+		assertThat(tools.combine(name, "water", contextOf(PLAYER))).isEqualTo(BAD_ITEM);
+		assertThat(tools.combine("water", name, contextOf(PLAYER))).isEqualTo(BAD_ITEM);
+		verifyNoInteractions(generator);
+	}
+
+	@Test
+	void anAiServiceThatIsDownIsReportedAndChangesNothing() {
+		when(generator.generate("water", "earth")).thenThrow(new AiServiceUnavailableException(
+				"AI service is unavailable for water + earth, try again later", new RuntimeException("refused")));
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		assertThat(tools.combine("water", "earth", new ToolContext(turn.toolContext())))
+				.isEqualTo(new ToolError("AI service is unavailable for water + earth, try again later"));
+		assertThat(turn.combined()).isEmpty();
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void anAiErrorIsReportedAndChangesNothing() {
+		when(generator.generate("water", "earth"))
+				.thenThrow(new ItemGenerationException("AI call failed for water + earth"));
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		assertThat(tools.combine("water", "earth", new ToolContext(turn.toolContext())))
+				.isEqualTo(new ToolError("AI call failed for water + earth"));
+		assertThat(turn.combined()).isEmpty();
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void aSecondCombineIsRefusedWithoutCallingTheAi() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = new ToolContext(turn.toolContext());
+		CombineResult steam = combineResult(tools.combine("fire", "water", context));
+
+		assertThat(tools.combine("water", "earth", context)).isEqualTo(COMBINE_LIMIT);
+		verifyNoInteractions(generator);
+		assertThat(turn.combined()).containsExactly(steam);
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void aFailedCombineUsesUpTheMessagesCombine() {
+		ToolContext context = contextOf(PLAYER);
+		assertThat(tools.combine("water", "watr", context)).isEqualTo(new ToolError("Unknown item: watr"));
+
+		assertThat(tools.combine("fire", "water", context)).isEqualTo(COMBINE_LIMIT);
+	}
+
+	@Test
+	void aRejectedNameDoesNotUseUpTheMessagesCombine() {
+		ToolContext context = contextOf(PLAYER);
+		assertThat(tools.combine("", "water", context)).isEqualTo(BAD_ITEM);
+
+		assertThat(combineResult(tools.combine("fire", "water", context)).item().name()).isEqualTo("steam");
+	}
+
+	@Test
+	void aCombinePastTheCallLimitIsRefusedAndChangesNothing() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = new ToolContext(turn.toolContext());
+		for (int call = 0; call < 5; call++) {
+			tools.listItems(null, null, context);
+		}
+
+		assertThat(tools.combine("water", "earth", context)).isEqualTo(LIMIT);
+		verifyNoInteractions(generator);
+		assertThat(turn.combined()).isEmpty();
+	}
+
+	@Test
+	void combiningChangesOnlyTheTurnsUsersCollection() {
+		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+
+		combineResult(tools.combine("water", "earth", contextOf(OTHER)));
+
+		assertThat(itemNames(tools.listItems(null, null, contextOf(OTHER))))
+				.containsExactly("fire", "water", "earth", "air", "lava", "obsidian", "Mud");
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	// tool context and limits
+
+	@Test
+	void toolsActOnlyAsTheTurnsUser() {
+		assertThat(itemNames(tools.listItems(null, null, contextOf(OTHER)))).isEqualTo(OTHER_ITEMS);
+		assertThat(recipeResults(tools.getRecipes(null, null, contextOf(OTHER)))).containsExactly("obsidian", "lava");
+	}
+
+	@Test
+	void aToolWithoutAToolContextFails() {
+		assertThatThrownBy(() -> tools.listItems(null, null, null))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void aToolWithoutAChatTurnInItsContextFails() {
+		assertThatThrownBy(() -> tools.getRecipes(null, null, new ToolContext(Map.of("username", PLAYER))))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void anIllegalArgumentExceptionFromAPortFailsTheRequest() {
+		FindItems failing = mock(FindItems.class);
+		when(failing.findAll(any(), any())).thenThrow(new IllegalArgumentException("Internal failure"));
+		GameTools toolsWithFailingPort = new GameTools(failing, mock(FindRecipes.class), mock(CombineItems.class));
+
+		assertThatThrownBy(() -> toolsWithFailingPort.listItems(null, null, contextOf(PLAYER)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("Internal failure");
+	}
+
+	@Test
+	void anExceptionThrownInAToolFailsTheRequestInsteadOfReachingTheModel() {
+		ToolContext withoutTurn = new ToolContext(Map.of("username", PLAYER));
+
+		assertThatThrownBy(() -> runToolCalls(withoutTurn, toolCall("list_items", "{}")))
+				.isInstanceOf(ToolExecutionException.class)
+				.hasCauseInstanceOf(IllegalStateException.class);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"tags\":\"hot\"}", "{\"tags\":[\"hot\""})
+	void argumentsThatDontFitTheToolGoBackToTheModel(String arguments) {
+		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), toolCall("list_items", arguments));
+
+		assertThat(responses).extracting(ToolResponse::responseData)
+				.containsExactly("{\"error\":\"Invalid arguments for list_items: send them as its parameters describe\"}");
+	}
+
+	@Test
+	void everyCallPastTheLimitInAMessageReachesTheModelAsOurLimitError() {
+		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), Collections.nCopies(8, toolCall("list_items", "{}")));
+
+		assertThat(responses).hasSize(8);
+		assertThat(responses.subList(0, 5))
+				.allSatisfy(response -> assertThat(response.responseData()).contains("\"name\":\"steam\""));
+		assertThat(responses.subList(5, 8)).extracting(ToolResponse::responseData)
+				.containsOnly("{\"error\":\"" + LIMIT.error() + "\"}");
+	}
+
+	@Test
+	void everyCombinePastTheLimitInAMessageReachesTheModelAsOurLimitError() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()), List.of(
+				toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
+				toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}"),
+				toolCall("combine", "{\"a\":\"water\",\"b\":\"air\"}")));
+
+		assertThat(responses).hasSize(3);
+		assertThat(responses.get(0).responseData()).contains("\"name\":\"steam\"");
+		assertThat(responses.subList(1, 3)).extracting(ToolResponse::responseData)
+				.containsOnly("{\"error\":\"" + COMBINE_LIMIT.error() + "\"}");
+		verifyNoInteractions(generator);
+		assertThat(turn.combined()).extracting(result -> result.item().name()).containsExactly("steam");
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void theSixthCallIsRefused() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = new ToolContext(turn.toolContext());
+		for (int call = 0; call < 3; call++) {
+			assertThat(itemNames(tools.listItems(null, null, context))).isEqualTo(PLAYER_ITEMS);
+		}
+		for (int call = 0; call < 2; call++) {
+			assertThat(recipeResults(tools.getRecipes(null, null, context))).containsExactly("steam");
+		}
+
+		assertThat(tools.getRecipes(null, null, context)).isEqualTo(LIMIT);
+		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
+		assertThat(turn.toolCalls()).isEqualTo(5);
+	}
+
+	@Test
+	void aRejectedInputCountsTowardTheLimit() {
+		ToolContext context = contextOf(PLAYER);
+		for (int call = 0; call < 5; call++) {
+			assertThat(tools.listItems("everyone", null, context)).isEqualTo(BAD_SCOPE);
+		}
+
+		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
+	}
+
+	// registration, as the chat client sees the tools
+
+	@Test
+	void toolsAreRegisteredUnderTheirChatNamesWithoutTheContextParameter() {
+		ToolCallback[] callbacks = ToolCallbacks.from(tools);
+
+		assertThat(callbacks)
+				.extracting(callback -> callback.getToolDefinition().name())
+				.containsExactlyInAnyOrder("list_items", "get_recipes", "combine");
+		assertThat(callbacks)
+				.allSatisfy(callback -> assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("toolContext"));
+	}
+
+	@Test
+	void theModelsJsonArgumentsReachTheToolAndErrorsComeBackAsJson() {
+		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+
+		assertThat(callback("list_items").call("{\"scope\":\"mine\",\"tags\":[\"hot\"]}", contextOf(PLAYER)))
+				.contains("\"name\":\"fire\"", "\"name\":\"steam\"")
+				.doesNotContain("\"name\":\"water\"", "\"name\":\"lava\"");
+		assertThat(callback("get_recipes").call("{\"item\":\"\"}", contextOf(PLAYER)))
+				.contains("\"error\":\"Item must be 1 to 50 characters\"");
+		assertThat(callback("combine").call("{\"a\":\"earth\",\"b\":\"water\"}", contextOf(PLAYER)))
+				.contains("\"name\":\"Mud\"", "\"newForUser\":true", "\"firstDiscovery\":true");
+	}
+
+	private ToolCallback callback(String name) {
+		return Arrays.stream(ToolCallbacks.from(tools))
+				.filter(callback -> callback.getToolDefinition().name().equals(name))
+				.findFirst()
+				.orElseThrow();
+	}
+
+	/** Runs the calls the way the chat client does after a model reply, and returns the answers sent back to the model. */
+	private List<ToolResponse> runToolCalls(ToolContext context, List<AssistantMessage.ToolCall> calls) {
+		ToolCallingChatOptions options = ToolCallingChatOptions.builder()
+				.toolCallbacks(ToolCallbacks.from(tools))
+				.toolContext(context.getContext())
+				.build();
+		Prompt prompt = new Prompt(List.of(new UserMessage("What can I make?")), options);
+		AssistantMessage reply = AssistantMessage.builder().content("").toolCalls(calls).build();
+
+		List<Message> history = toolCallingManager.executeToolCalls(prompt, new ChatResponse(List.of(new Generation(reply))))
+				.conversationHistory();
+		return ((ToolResponseMessage) history.getLast()).getResponses();
+	}
+
+	private List<ToolResponse> runToolCalls(ToolContext context, AssistantMessage.ToolCall call) {
+		return runToolCalls(context, List.of(call));
+	}
+
+	private static AssistantMessage.ToolCall toolCall(String name, String arguments) {
+		return new AssistantMessage.ToolCall("call-" + name, "function", name, arguments);
+	}
+
+	private static ToolContext contextOf(String username) {
+		return new ToolContext(new ChatTurn(username).toolContext());
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<String> itemNames(Object result) {
+		assertThat(result).isInstanceOf(List.class);
+		return ((List<ItemDto>) result).stream().map(ItemDto::name).toList();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<String> recipeResults(Object result) {
+		assertThat(result).isInstanceOf(List.class);
+		return ((List<RecipeDto>) result).stream().map(recipe -> recipe.result().name()).toList();
+	}
+
+	private static CombineResult combineResult(Object result) {
+		assertThat(result).isInstanceOf(CombineResult.class);
+		return (CombineResult) result;
+	}
+
+	private Tag tag(String name) {
+		return tags.findByName(name).orElseThrow();
+	}
+
+	private Item saveItemOwnedBy(User owner, Item item) {
+		Item saved = items.save(item);
+		userItems.addIfMissing(owner, saved);
+		return saved;
+	}
+
+}
