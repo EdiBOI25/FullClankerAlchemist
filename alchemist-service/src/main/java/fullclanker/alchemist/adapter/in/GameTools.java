@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
+import fullclanker.alchemist.domain.exception.InvalidToolInputException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.port.in.CombineItems;
@@ -55,7 +56,7 @@ public class GameTools {
 			ToolContext toolContext) {
 		ChatTurn turn = turnOf(toolContext);
 		return counted(turn, () -> {
-			Scope parsedScope = Scope.from(scope);
+			Scope parsedScope = parsedScope(scope);
 			if (tags == null || tags.isEmpty()) {
 				return findItems.findAll(turn.username(), parsedScope);
 			}
@@ -74,7 +75,7 @@ public class GameTools {
 			ToolContext toolContext) {
 		ChatTurn turn = turnOf(toolContext);
 		return counted(turn, () -> {
-			Scope parsedScope = Scope.from(scope);
+			Scope parsedScope = parsedScope(scope);
 			if (item == null) {
 				return findRecipes.findAll(turn.username(), parsedScope);
 			}
@@ -111,16 +112,25 @@ public class GameTools {
 		throw new IllegalStateException("Tool called without a ChatTurn in its tool context");
 	}
 
-	/** Runs the call if the message has calls left; a bad input becomes a ToolError, any other failure fails the request. */
+	/** Runs the call if the message has calls left; bad input and a failed combine become a ToolError, any other failure fails the request. */
 	private static Object counted(ChatTurn turn, Supplier<Object> call) {
 		if (!turn.tryCountToolCall()) {
 			return new ToolError("Limit reached: at most " + ChatTurn.MAX_TOOL_CALLS + " tool calls per message");
 		}
 		try {
 			return call.get();
-		} catch (IllegalArgumentException | ItemNotFoundException | ItemGenerationException
+		} catch (InvalidToolInputException | ItemNotFoundException | ItemGenerationException
 				| AiServiceUnavailableException exception) {
 			return new ToolError(exception.getMessage());
+		}
+	}
+
+	/** "mine" (also when not given) or "all", like REST. */
+	private static Scope parsedScope(String scope) {
+		try {
+			return Scope.from(scope);
+		} catch (IllegalArgumentException exception) {
+			throw new InvalidToolInputException(exception.getMessage());
 		}
 	}
 
@@ -128,7 +138,7 @@ public class GameTools {
 	private static String normalizedItem(String item) {
 		String name = item == null ? "" : item.strip();
 		if (name.isEmpty() || name.length() > MAX_ITEM_NAME_LENGTH) {
-			throw new IllegalArgumentException("Item must be 1 to " + MAX_ITEM_NAME_LENGTH + " characters");
+			throw new InvalidToolInputException("Item must be 1 to " + MAX_ITEM_NAME_LENGTH + " characters");
 		}
 		return name;
 	}
@@ -139,7 +149,7 @@ public class GameTools {
 				.map(tag -> tag == null ? "" : tag.strip())
 				.toList();
 		if (normalized.stream().anyMatch(tag -> tag.isEmpty() || tag.length() > MAX_TAG_LENGTH)) {
-			throw new IllegalArgumentException("Tag fields must be valid");
+			throw new InvalidToolInputException("Tag fields must be valid");
 		}
 		return normalized;
 	}

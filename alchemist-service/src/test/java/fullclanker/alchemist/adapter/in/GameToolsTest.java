@@ -12,6 +12,9 @@ import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;
 import fullclanker.alchemist.domain.model.User;
+import fullclanker.alchemist.domain.port.in.CombineItems;
+import fullclanker.alchemist.domain.port.in.FindItems;
+import fullclanker.alchemist.domain.port.in.FindRecipes;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.RecipeRepository;
@@ -53,6 +56,8 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -396,6 +401,17 @@ class GameToolsTest {
 	void aToolWithoutAChatTurnInItsContextFails() {
 		assertThatThrownBy(() -> tools.getRecipes(null, null, new ToolContext(Map.of("username", PLAYER))))
 				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void anIllegalArgumentExceptionFromAPortFailsTheRequest() {
+		FindItems failing = mock(FindItems.class);
+		when(failing.findAll(any(), any())).thenThrow(new IllegalArgumentException("Internal failure"));
+		GameTools toolsWithFailingPort = new GameTools(failing, mock(FindRecipes.class), mock(CombineItems.class));
+
+		assertThatThrownBy(() -> toolsWithFailingPort.listItems(null, null, contextOf(PLAYER)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessage("Internal failure");
 	}
 
 	@Test
