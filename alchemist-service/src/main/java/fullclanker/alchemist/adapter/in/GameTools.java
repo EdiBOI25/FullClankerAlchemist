@@ -1,0 +1,117 @@
+package fullclanker.alchemist.adapter.in;
+
+import fullclanker.alchemist.domain.dto.Scope;
+import fullclanker.alchemist.domain.port.in.FindItems;
+import fullclanker.alchemist.domain.port.in.FindRecipes;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * The chat model's tools. They act as the user of the {@link ChatTurn} in the tool context, check inputs like the
+ * REST API, and answer a bad call with a {@link ToolError} the model can read instead of failing the request.
+ */
+@Component
+public class GameTools {
+
+	private static final int MAX_ITEM_NAME_LENGTH = 50;
+
+	private static final int MAX_TAG_LENGTH = 30;
+
+	private static final String SCOPE_DESCRIPTION = "\"mine\" (default): the player's own; \"all\": everyone's";
+
+	private final FindItems findItems;
+
+	private final FindRecipes findRecipes;
+
+	public GameTools(FindItems findItems, FindRecipes findRecipes) {
+		this.findItems = findItems;
+		this.findRecipes = findRecipes;
+	}
+
+	/** A tool's answer when its call can't be done; the model reads the message and can try something else. */
+	public record ToolError(String error) {
+	}
+
+	@Tool(name = "list_items", description = """
+			Lists items with their emoji, tags and who discovered them first. \
+			Scope "mine" lists the player's collection, "all" every item anyone has discovered. \
+			With tags, lists only the items that have every one of them.""")
+	public Object listItems(
+			@ToolParam(required = false, description = SCOPE_DESCRIPTION) String scope,
+			@ToolParam(required = false, description = "Tag names in English, e.g. [\"hot\"]") List<String> tags,
+			ToolContext toolContext) {
+		ChatTurn turn = turnOf(toolContext);
+		return counted(turn, () -> {
+			Scope parsedScope = Scope.from(scope);
+			if (tags == null || tags.isEmpty()) {
+				return findItems.findAll(turn.username(), parsedScope);
+			}
+			return findItems.findByTags(turn.username(), parsedScope, normalizedTags(tags));
+		});
+	}
+
+	@Tool(name = "get_recipes", description = """
+			Lists known recipes: two input items and the item they make. \
+			With an item, lists the recipes that make it first, then the ones that use it; \
+			an empty list means no recipe in that scope makes or uses it. \
+			Scope "mine" lists recipes whose inputs and result are all in the player's collection, "all" every recipe.""")
+	public Object getRecipes(
+			@ToolParam(required = false, description = "Item name as stored, in English, e.g. \"steam\"") String item,
+			@ToolParam(required = false, description = SCOPE_DESCRIPTION) String scope,
+			ToolContext toolContext) {
+		ChatTurn turn = turnOf(toolContext);
+		return counted(turn, () -> {
+			Scope parsedScope = Scope.from(scope);
+			if (item == null) {
+				return findRecipes.findAll(turn.username(), parsedScope);
+			}
+			return findRecipes.findByItem(turn.username(), parsedScope, normalizedItem(item));
+		});
+	}
+
+	/** No ChatTurn means the chat endpoint didn't pass one: a bug in our code that the model can't fix, so it fails the request. */
+	private static ChatTurn turnOf(ToolContext toolContext) {
+		if (toolContext != null && toolContext.getContext().get(ChatTurn.CONTEXT_KEY) instanceof ChatTurn turn) {
+			return turn;
+		}
+		throw new IllegalStateException("Tool called without a ChatTurn in its tool context");
+	}
+
+	/** Runs the call if the message has calls left; a bad input becomes a ToolError, any other failure fails the request. */
+	private static Object counted(ChatTurn turn, Supplier<Object> call) {
+		if (!turn.tryCountToolCall()) {
+			return new ToolError("Limit reached: at most " + ChatTurn.MAX_TOOL_CALLS + " tool calls per message");
+		}
+		try {
+			return call.get();
+		} catch (IllegalArgumentException exception) {
+			return new ToolError(exception.getMessage());
+		}
+	}
+
+	/** Strips surrounding whitespace, then requires 1 to 50 characters, like GET /recipes. */
+	private static String normalizedItem(String item) {
+		String name = item.strip();
+		if (name.isEmpty() || name.length() > MAX_ITEM_NAME_LENGTH) {
+			throw new IllegalArgumentException("Item must be 1 to " + MAX_ITEM_NAME_LENGTH + " characters");
+		}
+		return name;
+	}
+
+	/** Strips each tag, then requires 1 to 30 characters, like GET /items. */
+	private static List<String> normalizedTags(List<String> tags) {
+		List<String> normalized = tags.stream()
+				.map(tag -> tag == null ? "" : tag.strip())
+				.toList();
+		if (normalized.stream().anyMatch(tag -> tag.isEmpty() || tag.length() > MAX_TAG_LENGTH)) {
+			throw new IllegalArgumentException("Tag fields must be valid");
+		}
+		return normalized;
+	}
+
+}
