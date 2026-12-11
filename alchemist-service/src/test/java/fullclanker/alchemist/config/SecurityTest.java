@@ -80,6 +80,13 @@ class SecurityTest {
 				.POST(HttpRequest.BodyPublishers.ofString("{\"a\":\"fire\",\"b\":\"water\"}"))));
 	}
 
+	@Test
+	void chattingWithoutCredentialsIsUnauthorized() throws Exception {
+		assertUnauthorized(send(request("/chat")
+				.header(HttpHeaders.CONTENT_TYPE, "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"hi\"}"))));
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"/items", "/recipes"})
 	void validBasicCredentialsAreAccepted(String path) throws Exception {
