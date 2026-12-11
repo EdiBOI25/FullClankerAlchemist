@@ -5,6 +5,8 @@ import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.core.io.ClassPathResource;
@@ -15,8 +17,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+
 @RestController
 public class ChatController {
+
+	private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
 	private static final Resource SYSTEM_PROMPT = new ClassPathResource("prompts/chat-system.st");
 
@@ -33,8 +39,17 @@ public class ChatController {
 	public ChatReply chat(@AuthenticationPrincipal UserDetails user, @Valid @RequestBody ChatRequest request) {
 		Tone tone = Tone.from(request.tone());
 		ChatTurn turn = new ChatTurn(user.getUsername());
-		String reply = ask(request.message(), tone, turn);
-		return new ChatReply(reply, turn.combined());
+		long started = System.nanoTime();
+		boolean ok = false;
+		try {
+			String reply = ask(request.message(), tone, turn);
+			ok = true;
+			return new ChatReply(reply, turn.combined());
+		} finally {
+			log.info("Chat message from {} (tone={}, toolCalls={}, combined={}, outcome={}, duration={} ms)",
+					turn.username(), tone, turn.toolCalls(), !turn.combined().isEmpty(), ok ? "ok" : "failed",
+					Duration.ofNanos(System.nanoTime() - started).toMillis());
+		}
 	}
 
 	/** A failed or empty model call becomes a 502; a tool's own failure stays as it is (500), since the model didn't cause it. */

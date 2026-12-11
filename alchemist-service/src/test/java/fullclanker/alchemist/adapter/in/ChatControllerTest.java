@@ -1,10 +1,12 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,6 +20,8 @@ import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -162,6 +166,38 @@ class ChatControllerTest {
 
 		assertThat(chat("{\"message\":\"combine fire and water\"}"))
 				.failure().hasCauseInstanceOf(ToolExecutionException.class);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void messageIsLoggedWithItsMetadataButNotItsText(CapturedOutput output) {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("Fire meets water: you made Steam!"));
+
+		assertThat(chat("{\"message\":\"please combine fire and water\",\"tone\":\"wizard\"}")).hasStatusOk();
+
+		assertThat(output.getOut())
+				.contains("Chat message from player (tone=WIZARD, toolCalls=1, combined=true, outcome=ok, duration=")
+				.doesNotContain("please combine fire and water")
+				.doesNotContain("Fire meets water");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedMessageIsLoggedToo(CapturedOutput output) {
+		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
+
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502);
+
+		assertThat(output.getOut())
+				.contains("Chat message from player (tone=FRIENDLY, toolCalls=0, combined=false, outcome=failed, duration=")
+				.doesNotContain("what can I make with fire?");
+	}
+
+	@Test
+	void replyTextIsLeftOutOfToString() {
+		assertThat(new ChatReply("Fire meets water: you made Steam!", List.of()).toString())
+				.doesNotContain("Fire meets water");
 	}
 
 	private MockMvcTester.MockMvcRequestBuilder chat(String body) {
