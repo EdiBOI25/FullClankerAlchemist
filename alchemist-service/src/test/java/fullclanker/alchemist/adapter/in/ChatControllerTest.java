@@ -15,6 +15,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -132,6 +133,35 @@ class ChatControllerTest {
 
 		body.extractingPath("$.reply").isEqualTo("Combine any two items you own to discover new ones.");
 		body.extractingPath("$.combined").asArray().isEmpty();
+	}
+
+	@Test
+	void modelFailureReturnsBadGatewayProblemWithoutRetrying() {
+		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
+
+		var body = assertThat(chat("{\"message\":\"what can I make with fire?\"}"))
+				.hasStatus(502).hasContentType(MediaType.APPLICATION_PROBLEM_JSON).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		verify(chatModel).call(any(Prompt.class));
+	}
+
+	@Test
+	void emptyModelReplyReturnsBadGatewayProblem() {
+		replies(text(""));
+
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}"))
+				.hasStatus(502)
+				.bodyJson().extractingPath("$.detail").isEqualTo("Chat model returned no reply, try again later");
+	}
+
+	@Test
+	void unexpectedToolFailureIsNotReportedAsAModelFailure() {
+		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
+
+		assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.failure().hasCauseInstanceOf(ToolExecutionException.class);
 	}
 
 	private MockMvcTester.MockMvcRequestBuilder chat(String body) {

@@ -1,6 +1,7 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
+import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.exception.RecipeNotFoundException;
@@ -61,6 +62,12 @@ public class ApiExceptionHandler {
 
 	@ExceptionHandler(ItemGenerationException.class)
 	ProblemDetail handleItemGeneration(ItemGenerationException exception) {
+		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
+	}
+
+	@ExceptionHandler(ChatFailedException.class)
+	ProblemDetail handleChatFailed(ChatFailedException exception) {
+		log.warn("Chat failed", exception);
 		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
 	}
 
