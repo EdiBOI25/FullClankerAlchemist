@@ -23,18 +23,30 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage.ToolResponse;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallLimitExceededException;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
-import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,7 +87,7 @@ class GameToolsTest {
 	private GameTools tools;
 
 	@Autowired
-	private ToolExecutionExceptionProcessor exceptionProcessor;
+	private ToolCallingManager toolCallingManager;
 
 	@Autowired
 	private ItemRepository items;
@@ -94,6 +106,12 @@ class GameToolsTest {
 
 	@MockitoBean
 	private ItemGenerator generator;
+
+	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
+	private int springMaxToolCalls;
+
+	@Value("${spring.ai.tools.limits.max-calls-per-tool.combine}")
+	private int springMaxCombines;
 
 	@BeforeEach
 	void createWorld() {
@@ -382,11 +400,63 @@ class GameToolsTest {
 
 	@Test
 	void anExceptionThrownInAToolFailsTheRequestInsteadOfReachingTheModel() {
-		ToolExecutionException thrown = new ToolExecutionException(
-				callback("list_items").getToolDefinition(), new IllegalStateException("No ChatTurn"));
+		ToolContext withoutTurn = new ToolContext(Map.of("username", PLAYER));
 
-		assertThatThrownBy(() -> exceptionProcessor.process(thrown))
-				.isSameAs(thrown);
+		assertThatThrownBy(() -> runToolCalls(withoutTurn, toolCall("list_items", "{}")))
+				.isInstanceOf(ToolExecutionException.class)
+				.hasCauseInstanceOf(IllegalStateException.class);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"tags\":\"hot\"}", "{\"tags\":[\"hot\""})
+	void argumentsThatDontFitTheToolGoBackToTheModel(String arguments) {
+		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), toolCall("list_items", arguments));
+
+		assertThat(responses).extracting(ToolResponse::responseData)
+				.containsExactly("{\"error\":\"Invalid arguments for list_items: send them as its parameters describe\"}");
+	}
+
+	@Test
+	void theSixthCallInAMessageReachesTheModelAsOurLimitError() {
+		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), Collections.nCopies(6, toolCall("list_items", "{}")));
+
+		assertThat(responses).hasSize(6);
+		assertThat(responses.get(4).responseData()).contains("\"name\":\"steam\"");
+		assertThat(responses.get(5).responseData()).isEqualTo("{\"error\":\"" + LIMIT.error() + "\"}");
+	}
+
+	@Test
+	void aSeventhCallInAMessageFailsTheRequest() {
+		assertThatThrownBy(() -> runToolCalls(contextOf(PLAYER), Collections.nCopies(7, toolCall("list_items", "{}"))))
+				.isInstanceOf(ToolCallLimitExceededException.class);
+	}
+
+	@Test
+	void theSecondCombineInAMessageReachesTheModelAsOurLimitError() {
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()), List.of(
+				toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
+				toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}")));
+
+		assertThat(responses.get(0).responseData()).contains("\"name\":\"steam\"");
+		assertThat(responses.get(1).responseData()).isEqualTo("{\"error\":\"" + COMBINE_LIMIT.error() + "\"}");
+		verifyNoInteractions(generator);
+		assertThat(turn.combined()).extracting(result -> result.item().name()).containsExactly("steam");
+		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
+	}
+
+	@Test
+	void aThirdCombineInAMessageFailsTheRequest() {
+		assertThatThrownBy(() -> runToolCalls(contextOf(PLAYER),
+				Collections.nCopies(3, toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"))))
+				.isInstanceOf(ToolCallLimitExceededException.class);
+	}
+
+	@Test
+	void springAisLimitsAreOneAboveOursSoOurLimitErrorReachesTheModelFirst() {
+		assertThat(springMaxToolCalls).isEqualTo(ChatTurn.MAX_TOOL_CALLS + 1);
+		assertThat(springMaxCombines).isEqualTo(ChatTurn.MAX_COMBINES + 1);
 	}
 
 	@Test
@@ -446,6 +516,28 @@ class GameToolsTest {
 				.filter(callback -> callback.getToolDefinition().name().equals(name))
 				.findFirst()
 				.orElseThrow();
+	}
+
+	/** Runs the calls the way the chat client does after a model reply, and returns the answers sent back to the model. */
+	private List<ToolResponse> runToolCalls(ToolContext context, List<AssistantMessage.ToolCall> calls) {
+		ToolCallingChatOptions options = ToolCallingChatOptions.builder()
+				.toolCallbacks(ToolCallbacks.from(tools))
+				.toolContext(context.getContext())
+				.build();
+		Prompt prompt = new Prompt(List.of(new UserMessage("What can I make?")), options);
+		AssistantMessage reply = AssistantMessage.builder().content("").toolCalls(calls).build();
+
+		List<Message> history = toolCallingManager.executeToolCalls(prompt, new ChatResponse(List.of(new Generation(reply))))
+				.conversationHistory();
+		return ((ToolResponseMessage) history.getLast()).getResponses();
+	}
+
+	private List<ToolResponse> runToolCalls(ToolContext context, AssistantMessage.ToolCall call) {
+		return runToolCalls(context, List.of(call));
+	}
+
+	private static AssistantMessage.ToolCall toolCall(String name, String arguments) {
+		return new AssistantMessage.ToolCall("call-" + name, "function", name, arguments);
 	}
 
 	private static ToolContext contextOf(String username) {
