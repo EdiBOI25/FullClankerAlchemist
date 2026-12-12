@@ -1,0 +1,308 @@
+package fullclanker.alchemist.adapter.in;
+
+import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatReply;
+import fullclanker.alchemist.domain.dto.GeneratedItem;
+import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.port.out.ItemGenerator;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestPlayer.class)
+@Transactional
+class ChatControllerTest {
+
+	@Autowired
+	private MockMvcTester mvc;
+
+	@MockitoBean
+	private ChatModel chatModel;
+
+	@MockitoBean
+	private ItemGenerator generator;
+
+	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
+	private int toolCallCap;
+
+	/** Like the real models' options, so the chat client attaches the tools and the tool context. */
+	@BeforeEach
+	void modelAcceptsTools() {
+		when(chatModel.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+	}
+
+	@Test
+	void messageOf300CharactersAfterTrimmingReachesTheModelTrimmed() {
+		replies(text("The four elements await you."));
+
+		assertThat(chat("{\"message\":\"  " + "a".repeat(300) + "  \"}")).hasStatusOk();
+		assertThat(prompt().getUserMessage().getText()).isEqualTo("a".repeat(300));
+	}
+
+	@Test
+	void messageOf301CharactersReturnsBadRequest() {
+		assertThat(chat("{\"message\":\"" + "a".repeat(301) + "\"}"))
+				.hasStatus(400).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+		verify(chatModel, never()).call(any(Prompt.class));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"message\":\"   \"}", "{}", "{\"message\":[\"hi\"]}", "{\"message\":\"hi\",\"tone\":{}}", "not json"})
+	void blankMissingOrMalformedBodyReturnsBadRequest(String body) {
+		assertThat(chat(body)).hasStatus(400).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+		verify(chatModel, never()).call(any(Prompt.class));
+	}
+
+	@Test
+	void nonJsonContentTypeReturnsUnsupportedMediaType() {
+		assertThat(mvc.post().uri("/chat").contentType(MediaType.TEXT_PLAIN).content("hi")).hasStatus(415);
+	}
+
+	@ParameterizedTest
+	@CsvSource({"FRIENDLY, FRIENDLY", "friendly, FRIENDLY", "SERIOUS, SERIOUS", "Serious, SERIOUS",
+			"WIZARD, WIZARD", "' wIzArD ', WIZARD"})
+	void toneReachesTheSystemPrompt(String tone, String expected) {
+		replies(text("Hello, alchemist!"));
+
+		assertThat(chat("{\"message\":\"hi\",\"tone\":\"" + tone + "\"}")).hasStatusOk();
+		assertThat(prompt().getSystemMessage().getText()).contains("Answer in the " + expected + " tone");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"message\":\"hi\"}", "{\"message\":\"hi\",\"tone\":null}"})
+	void missingToneIsFriendly(String body) {
+		replies(text("Hello, alchemist!"));
+
+		assertThat(chat(body)).hasStatusOk();
+		assertThat(prompt().getSystemMessage().getText()).contains("Answer in the FRIENDLY tone");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"pirate", ""})
+	void unknownToneReturnsBadRequestNamingTheTones(String tone) {
+		assertThat(chat("{\"message\":\"hi\",\"tone\":\"" + tone + "\"}"))
+				.hasStatus(400)
+				.bodyJson().extractingPath("$.detail").isEqualTo("Tone must be friendly, serious or wizard");
+		verify(chatModel, never()).call(any(Prompt.class));
+	}
+
+	@Test
+	void combineToolCallPutsItsResultInCombined() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("Fire meets water: you made Steam!"));
+
+		var body = assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk().bodyJson();
+
+		body.extractingPath("$.reply").isEqualTo("Fire meets water: you made Steam!");
+		body.extractingPath("$.combined").asArray().hasSize(1);
+		body.extractingPath("$.combined[0].item.name").isEqualTo("Steam");
+		body.extractingPath("$.combined[0].newForUser").isEqualTo(true);
+		body.extractingPath("$.combined[0].firstDiscovery").isEqualTo(true);
+	}
+
+	@Test
+	void replyWithoutToolCallHasEmptyCombined() {
+		replies(text("Combine any two items you own to discover new ones."));
+
+		var body = assertThat(chat("{\"message\":\"how does this game work?\"}")).hasStatusOk().bodyJson();
+
+		body.extractingPath("$.reply").isEqualTo("Combine any two items you own to discover new ones.");
+		body.extractingPath("$.combined").asArray().isEmpty();
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedCombineHasEmptyCombinedButIsLoggedAsRun(CapturedOutput output) {
+		when(generator.generate("fire", "water")).thenThrow(new ItemGenerationException("AI call failed for fire + water"));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
+				text("The fire and water fizzled out, try again later."));
+
+		var body = assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk().bodyJson();
+
+		body.extractingPath("$.reply").isEqualTo("The fire and water fizzled out, try again later.");
+		body.extractingPath("$.combined").asArray().isEmpty();
+		assertThat(output.getOut()).contains("toolCalls=1, refusedToolCalls=0, combineRan=true, outcome=ok");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"MAX_TOKENS", "max_tokens"})
+	@ExtendWith(OutputCaptureExtension.class)
+	void replyCutOffByTheOutputTokenCapIsReturnedWithAWarning(String finishReason, CapturedOutput output) {
+		Generation cutOff = new Generation(text("Fire and water make Steam, and Steam with"),
+				ChatGenerationMetadata.builder().finishReason(finishReason).build());
+		when(chatModel.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(cutOff)));
+
+		assertThat(chat("{\"message\":\"what can I make?\"}"))
+				.hasStatusOk()
+				.bodyJson().extractingPath("$.reply").isEqualTo("Fire and water make Steam, and Steam with");
+		assertThat(output.getOut())
+				.contains("Chat reply hit the output token cap (finishReason=" + finishReason + ")")
+				.doesNotContain("Fire and water make Steam");
+	}
+
+	@Test
+	void modelFailureReturnsBadGatewayProblemWithoutRetrying() {
+		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
+
+		var body = assertThat(chat("{\"message\":\"what can I make with fire?\"}"))
+				.hasStatus(502).hasContentType(MediaType.APPLICATION_PROBLEM_JSON).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
+		verify(chatModel).call(any(Prompt.class));
+	}
+
+	@Test
+	void modelFailureAfterACombineStillReturnsTheCombine() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(response(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
+				.thenThrow(new RuntimeException("Failed to generate content"));
+
+		var body = assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.hasStatus(502).hasContentType(MediaType.APPLICATION_PROBLEM_JSON).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		body.extractingPath("$.combined").asArray().hasSize(1);
+		body.extractingPath("$.combined[0].item.name").isEqualTo("Steam");
+		body.extractingPath("$.combined[0].newForUser").isEqualTo(true);
+		verify(chatModel, times(2)).call(any(Prompt.class));
+	}
+
+	@Test
+	void emptyModelReplyReturnsBadGatewayProblem() {
+		replies(text(""));
+
+		var body = assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model returned no reply, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
+	}
+
+	@Test
+	void unexpectedToolFailureIsNotReportedAsAModelFailure() {
+		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
+
+		assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.hasStatus(500).hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.bodyJson().extractingPath("$.detail").isEqualTo("Chat failed, try again later");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void modelThatKeepsCallingToolsIsStoppedWithBadGateway(CapturedOutput output) {
+		replies(toolCall("list_items", "{}"));
+
+		var body = assertThat(chat("{\"message\":\"what do I have?\"}")).hasStatus(502).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model made too many tool calls, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
+		verify(chatModel, times(9)).call(any(Prompt.class));
+		assertThat(output.getOut()).contains("toolCalls=5, refusedToolCalls=3, combineRan=false, outcome=failed");
+	}
+
+	@Test
+	void springAisToolCallCapLeavesRoomForOurLimit() {
+		assertThat(toolCallCap).isGreaterThan(ChatTurn.MAX_TOOL_CALLS);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void messageIsLoggedWithItsMetadataButNotItsText(CapturedOutput output) {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("Fire meets water: you made Steam!"));
+
+		assertThat(chat("{\"message\":\"please combine fire and water\",\"tone\":\"wizard\"}")).hasStatusOk();
+
+		assertThat(output.getOut())
+				.contains("Chat message from player (tone=WIZARD, toolCalls=1, refusedToolCalls=0, combineRan=true, outcome=ok, duration=")
+				.doesNotContain("please combine fire and water")
+				.doesNotContain("Fire meets water");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedMessageIsLoggedToo(CapturedOutput output) {
+		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
+
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502);
+
+		assertThat(output.getOut())
+				.contains("Chat message from player (tone=FRIENDLY, toolCalls=0, refusedToolCalls=0, combineRan=false, outcome=failed, duration=")
+				.doesNotContain("what can I make with fire?");
+	}
+
+	@Test
+	void replyTextIsLeftOutOfToString() {
+		assertThat(new ChatReply("Fire meets water: you made Steam!", List.of()).toString())
+				.doesNotContain("Fire meets water");
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder chat(String body) {
+		return mvc.post().uri("/chat").contentType(MediaType.APPLICATION_JSON).content(body);
+	}
+
+	/** The model answers each call with the next message, the last one repeated. */
+	private void replies(AssistantMessage first, AssistantMessage... rest) {
+		ChatResponse[] more = Arrays.stream(rest).map(ChatControllerTest::response).toArray(ChatResponse[]::new);
+		when(chatModel.call(any(Prompt.class))).thenReturn(response(first), more);
+	}
+
+	/** The first prompt sent to the model. */
+	private Prompt prompt() {
+		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+		verify(chatModel, atLeastOnce()).call(prompts.capture());
+		return prompts.getAllValues().getFirst();
+	}
+
+	private static ChatResponse response(AssistantMessage message) {
+		return new ChatResponse(List.of(new Generation(message)));
+	}
+
+	private static AssistantMessage text(String text) {
+		return AssistantMessage.builder().content(text).build();
+	}
+
+	private static AssistantMessage toolCall(String name, String arguments) {
+		return AssistantMessage.builder().content("")
+				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", name, arguments)))
+				.build();
+	}
+
+}

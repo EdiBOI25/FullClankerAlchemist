@@ -48,8 +48,8 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 
 ## Phase 6 – Chat
 - [x] #77 docs: ADR-0014 chat details (tools, limits, memory, streaming)
-- [ ] #79 feat: `GameTools` (`list_items`, `get_recipes` and `combine` with `scope`, acting as the logged-in user)
-- [ ] #80 feat: `POST /chat {message, tone}` using `GameTools` (tone `FRIENDLY`, `SERIOUS` or `WIZARD`)
+- [x] #79 feat: `GameTools` (`list_items`, `get_recipes` and `combine` with `scope`, acting as the logged-in user)
+- [x] #80 feat: `POST /chat {message, tone}` using `GameTools` (tone `FRIENDLY`, `SERIOUS` or `WIZARD`)
 - [ ] #81 feat: chat memory per user (JPA store, `DELETE /chat`, one message at a time)
 - [ ] #82 test: AI-judged tests (Spring AI evaluators) for the generation and the chat, live only
 - [ ] #83 feat: stream chat replies as server-sent events

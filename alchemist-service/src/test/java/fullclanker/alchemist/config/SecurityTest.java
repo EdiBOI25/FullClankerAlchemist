@@ -80,6 +80,22 @@ class SecurityTest {
 				.POST(HttpRequest.BodyPublishers.ofString("{\"a\":\"fire\",\"b\":\"water\"}"))));
 	}
 
+	@Test
+	void chattingWithoutCredentialsIsUnauthorized() throws Exception {
+		assertUnauthorized(send(request("/chat")
+				.header(HttpHeaders.CONTENT_TYPE, "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"hi\"}"))));
+	}
+
+	/** An unknown tone is refused before the model is called, so a 400 shows the admin got past security. */
+	@Test
+	void adminCanChat() throws Exception {
+		assertProblem(send(request("/chat", ADMIN, ADMIN_PASSWORD)
+				.header(HttpHeaders.CONTENT_TYPE, "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"hi\",\"tone\":\"pirate\"}"))),
+				400, "Tone must be friendly, serious or wizard");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"/items", "/recipes"})
 	void validBasicCredentialsAreAccepted(String path) throws Exception {

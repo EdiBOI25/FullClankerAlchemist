@@ -15,6 +15,7 @@ public final class ChatTurn {
 
 	static final String CONTEXT_KEY = "chatTurn";
 
+	/** {@code spring.ai.tools.limits.max-total-tool-calls} must stay above it, or Spring AI stops a message before this limit can answer the model. */
 	static final int MAX_TOOL_CALLS = 5;
 
 	static final int MAX_COMBINES = 1;
@@ -22,6 +23,8 @@ public final class ChatTurn {
 	private final String username;
 
 	private int toolCalls;
+
+	private int refusedToolCalls;
 
 	private int combines;
 
@@ -38,6 +41,16 @@ public final class ChatTurn {
 	/** The calls counted so far; a call refused for the limit isn't counted. */
 	public synchronized int toolCalls() {
 		return toolCalls;
+	}
+
+	/** The calls refused because the message had no calls left. */
+	public synchronized int refusedToolCalls() {
+		return refusedToolCalls;
+	}
+
+	/** Whether a combine reached the game, whatever its outcome; a rejected name doesn't count. */
+	public synchronized boolean combineRan() {
+		return combines > 0;
 	}
 
 	/** The results of this message's successful combines, in order; empty when none succeeded. */
@@ -57,6 +70,10 @@ public final class ChatTurn {
 		}
 		toolCalls++;
 		return true;
+	}
+
+	synchronized void countRefusedToolCall() {
+		refusedToolCalls++;
 	}
 
 	/** Takes one of the message's combines, or returns false when none are left. */

@@ -2,7 +2,7 @@
 
 - [x] User starts with 4 items: water, air, fire and earth
 - [x] User can sign up, log in and log out
-- [ ] User is able to merge two items via REST and via AI chat
+- [x] User is able to merge two items via REST and via AI chat
 - [ ] *(Optional, if website is needed)* User is able to merge two items via *drag and drop*
 - [x] AI decides the result of the merge
 - [x] Merging the same pair always gives the same result (A + B = B + A)
