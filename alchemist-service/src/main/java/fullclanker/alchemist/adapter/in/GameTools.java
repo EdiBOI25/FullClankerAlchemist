@@ -115,6 +115,7 @@ public class GameTools {
 	/** Runs the call if the message has calls left; bad input and a failed combine become a ToolError, any other failure fails the request. */
 	private static Object counted(ChatTurn turn, Supplier<Object> call) {
 		if (!turn.tryCountToolCall()) {
+			turn.countRefusedToolCall();
 			return new ToolError("Limit reached: at most " + ChatTurn.MAX_TOOL_CALLS + " tool calls per message");
 		}
 		try {

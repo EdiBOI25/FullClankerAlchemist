@@ -320,6 +320,7 @@ class GameToolsTest {
 		assertThat(tools.combine("water", "earth", new ToolContext(turn.toolContext())))
 				.isEqualTo(new ToolError("AI call failed for water + earth"));
 		assertThat(turn.combined()).isEmpty();
+		assertThat(turn.combineRan()).isTrue();
 		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
 	}
 
@@ -332,6 +333,8 @@ class GameToolsTest {
 		assertThat(tools.combine("water", "earth", context)).isEqualTo(COMBINE_LIMIT);
 		verifyNoInteractions(generator);
 		assertThat(turn.combined()).containsExactly(steam);
+		assertThat(turn.toolCalls()).isEqualTo(2);
+		assertThat(turn.refusedToolCalls()).isZero();
 		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
 	}
 
@@ -345,8 +348,10 @@ class GameToolsTest {
 
 	@Test
 	void aRejectedNameDoesNotUseUpTheMessagesCombine() {
-		ToolContext context = contextOf(PLAYER);
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = new ToolContext(turn.toolContext());
 		assertThat(tools.combine("", "water", context)).isEqualTo(BAD_ITEM);
+		assertThat(turn.combineRan()).isFalse();
 
 		assertThat(combineResult(tools.combine("fire", "water", context)).item().name()).isEqualTo("steam");
 	}
@@ -362,6 +367,8 @@ class GameToolsTest {
 		assertThat(tools.combine("water", "earth", context)).isEqualTo(LIMIT);
 		verifyNoInteractions(generator);
 		assertThat(turn.combined()).isEmpty();
+		assertThat(turn.combineRan()).isFalse();
+		assertThat(turn.refusedToolCalls()).isEqualTo(1);
 	}
 
 	@Test
@@ -426,13 +433,18 @@ class GameToolsTest {
 
 	@Test
 	void everyCallPastTheLimitInAMessageReachesTheModelAsOurLimitError() {
-		List<ToolResponse> responses = runToolCalls(contextOf(PLAYER), Collections.nCopies(8, toolCall("list_items", "{}")));
+		ChatTurn turn = new ChatTurn(PLAYER);
+
+		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()),
+				Collections.nCopies(8, toolCall("list_items", "{}")));
 
 		assertThat(responses).hasSize(8);
 		assertThat(responses.subList(0, 5))
 				.allSatisfy(response -> assertThat(response.responseData()).contains("\"name\":\"steam\""));
 		assertThat(responses.subList(5, 8)).extracting(ToolResponse::responseData)
 				.containsOnly("{\"error\":\"" + LIMIT.error() + "\"}");
+		assertThat(turn.toolCalls()).isEqualTo(5);
+		assertThat(turn.refusedToolCalls()).isEqualTo(3);
 	}
 
 	@Test
@@ -463,10 +475,12 @@ class GameToolsTest {
 		for (int call = 0; call < 2; call++) {
 			assertThat(recipeResults(tools.getRecipes(null, null, context))).containsExactly("steam");
 		}
+		assertThat(turn.refusedToolCalls()).isZero();
 
 		assertThat(tools.getRecipes(null, null, context)).isEqualTo(LIMIT);
 		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
 		assertThat(turn.toolCalls()).isEqualTo(5);
+		assertThat(turn.refusedToolCalls()).isEqualTo(2);
 	}
 
 	@Test

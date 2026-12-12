@@ -66,10 +66,13 @@ public class ApiExceptionHandler {
 		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
 	}
 
+	/** Carries the message's combines, so the player still learns what a combine made before the chat failed. */
 	@ExceptionHandler(ChatFailedException.class)
 	ProblemDetail handleChatFailed(ChatFailedException exception) {
 		log.warn("Chat failed", exception);
-		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
+		ProblemDetail problem = problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
+		problem.setProperty("combined", exception.combined());
+		return problem;
 	}
 
 	/** A tool failed in a way the model can't fix (a bug, the database); the chat message fails. */

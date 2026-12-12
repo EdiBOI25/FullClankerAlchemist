@@ -1,9 +1,8 @@
 package fullclanker.alchemist.domain.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
-public record ChatRequest(@NotBlank @Size(max = 300) String message, String tone) {
+public record ChatRequest(@NotBlank @MaxCodePoints(300) String message, String tone) {
 
 	/** Strips the message, so the length check and the model see the same text. */
 	public ChatRequest {

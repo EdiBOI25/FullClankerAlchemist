@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
+import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,12 +13,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -53,6 +56,9 @@ class ChatControllerTest {
 
 	@MockitoBean
 	private ItemGenerator generator;
+
+	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
+	private int toolCallCap;
 
 	/** Like the real models' options, so the chat client attaches the tools and the tool context. */
 	@BeforeEach
@@ -140,6 +146,36 @@ class ChatControllerTest {
 	}
 
 	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedCombineHasEmptyCombinedButIsLoggedAsRun(CapturedOutput output) {
+		when(generator.generate("fire", "water")).thenThrow(new ItemGenerationException("AI call failed for fire + water"));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
+				text("The fire and water fizzled out, try again later."));
+
+		var body = assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk().bodyJson();
+
+		body.extractingPath("$.reply").isEqualTo("The fire and water fizzled out, try again later.");
+		body.extractingPath("$.combined").asArray().isEmpty();
+		assertThat(output.getOut()).contains("toolCalls=1, refusedToolCalls=0, combineRan=true, outcome=ok");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"MAX_TOKENS", "max_tokens"})
+	@ExtendWith(OutputCaptureExtension.class)
+	void replyCutOffByTheOutputTokenCapIsReturnedWithAWarning(String finishReason, CapturedOutput output) {
+		Generation cutOff = new Generation(text("Fire and water make Steam, and Steam with"),
+				ChatGenerationMetadata.builder().finishReason(finishReason).build());
+		when(chatModel.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(cutOff)));
+
+		assertThat(chat("{\"message\":\"what can I make?\"}"))
+				.hasStatusOk()
+				.bodyJson().extractingPath("$.reply").isEqualTo("Fire and water make Steam, and Steam with");
+		assertThat(output.getOut())
+				.contains("Chat reply hit the output token cap (finishReason=" + finishReason + ")")
+				.doesNotContain("Fire and water make Steam");
+	}
+
+	@Test
 	void modelFailureReturnsBadGatewayProblemWithoutRetrying() {
 		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
 
@@ -147,16 +183,35 @@ class ChatControllerTest {
 				.hasStatus(502).hasContentType(MediaType.APPLICATION_PROBLEM_JSON).bodyJson();
 
 		body.extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
 		verify(chatModel).call(any(Prompt.class));
+	}
+
+	@Test
+	void modelFailureAfterACombineStillReturnsTheCombine() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(response(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
+				.thenThrow(new RuntimeException("Failed to generate content"));
+
+		var body = assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.hasStatus(502).hasContentType(MediaType.APPLICATION_PROBLEM_JSON).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		body.extractingPath("$.combined").asArray().hasSize(1);
+		body.extractingPath("$.combined[0].item.name").isEqualTo("Steam");
+		body.extractingPath("$.combined[0].newForUser").isEqualTo(true);
+		verify(chatModel, times(2)).call(any(Prompt.class));
 	}
 
 	@Test
 	void emptyModelReplyReturnsBadGatewayProblem() {
 		replies(text(""));
 
-		assertThat(chat("{\"message\":\"what can I make with fire?\"}"))
-				.hasStatus(502)
-				.bodyJson().extractingPath("$.detail").isEqualTo("Chat model returned no reply, try again later");
+		var body = assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model returned no reply, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
 	}
 
 	@Test
@@ -170,13 +225,21 @@ class ChatControllerTest {
 	}
 
 	@Test
-	void modelThatKeepsCallingToolsIsStoppedWithBadGateway() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void modelThatKeepsCallingToolsIsStoppedWithBadGateway(CapturedOutput output) {
 		replies(toolCall("list_items", "{}"));
 
-		assertThat(chat("{\"message\":\"what do I have?\"}"))
-				.hasStatus(502)
-				.bodyJson().extractingPath("$.detail").isEqualTo("Chat model made too many tool calls, try again later");
+		var body = assertThat(chat("{\"message\":\"what do I have?\"}")).hasStatus(502).bodyJson();
+
+		body.extractingPath("$.detail").isEqualTo("Chat model made too many tool calls, try again later");
+		body.extractingPath("$.combined").asArray().isEmpty();
 		verify(chatModel, times(9)).call(any(Prompt.class));
+		assertThat(output.getOut()).contains("toolCalls=5, refusedToolCalls=3, combineRan=false, outcome=failed");
+	}
+
+	@Test
+	void springAisToolCallCapLeavesRoomForOurLimit() {
+		assertThat(toolCallCap).isGreaterThan(ChatTurn.MAX_TOOL_CALLS);
 	}
 
 	@Test
@@ -188,7 +251,7 @@ class ChatControllerTest {
 		assertThat(chat("{\"message\":\"please combine fire and water\",\"tone\":\"wizard\"}")).hasStatusOk();
 
 		assertThat(output.getOut())
-				.contains("Chat message from player (tone=WIZARD, toolCalls=1, combined=true, outcome=ok, duration=")
+				.contains("Chat message from player (tone=WIZARD, toolCalls=1, refusedToolCalls=0, combineRan=true, outcome=ok, duration=")
 				.doesNotContain("please combine fire and water")
 				.doesNotContain("Fire meets water");
 	}
@@ -201,7 +264,7 @@ class ChatControllerTest {
 		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502);
 
 		assertThat(output.getOut())
-				.contains("Chat message from player (tone=FRIENDLY, toolCalls=0, combined=false, outcome=failed, duration=")
+				.contains("Chat message from player (tone=FRIENDLY, toolCalls=0, refusedToolCalls=0, combineRan=false, outcome=failed, duration=")
 				.doesNotContain("what can I make with fire?");
 	}
 

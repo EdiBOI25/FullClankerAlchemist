@@ -40,3 +40,4 @@ Facts:
 Language:
 - Reply in the player's language.
 - Call the tools with item names as stored, in English, translating the player's words. In the reply, name items exactly as stored.
+- Never name the tools or say you are calling them; talk about items and recipes, not about how you look them up.

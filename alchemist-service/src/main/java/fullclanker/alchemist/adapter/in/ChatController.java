@@ -29,6 +29,9 @@ public class ChatController {
 
 	private static final Resource SYSTEM_PROMPT = new ClassPathResource("prompts/chat-system.st");
 
+	/** The finish reason Spring AI reports when a reply stops at the output token cap: Gemini's MAX_TOKENS or Anthropic's max_tokens. */
+	private static final String OUTPUT_TOKEN_CAP_REASON = "max_tokens";
+
 	private final ChatClient chat;
 
 	private final GameTools gameTools;
@@ -49,13 +52,16 @@ public class ChatController {
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
-			log.info("Chat message from {} (tone={}, toolCalls={}, combined={}, outcome={}, duration={} ms)",
-					turn.username(), tone, turn.toolCalls(), !turn.combined().isEmpty(), ok ? "ok" : "failed",
-					Duration.ofNanos(System.nanoTime() - started).toMillis());
+			log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms)",
+					turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
+					ok ? "ok" : "failed", Duration.ofNanos(System.nanoTime() - started).toMillis());
 		}
 	}
 
-	/** A failed or empty model call becomes a 502; a tool's own failure stays as it is (500), since the model didn't cause it. */
+	/**
+	 * A failed or empty model call becomes a 502 that still carries the message's combines; a tool's own failure stays
+	 * as it is (500), since the model didn't cause it. A reply cut off by the output token cap is still returned.
+	 */
 	private String ask(String message, Tone tone, ChatTurn turn) {
 		ChatResponse response;
 		try {
@@ -69,15 +75,19 @@ public class ChatController {
 		} catch (ToolExecutionException exception) {
 			throw exception;
 		} catch (RuntimeException exception) {
-			throw new ChatFailedException("Chat model failed, try again later", exception);
+			throw new ChatFailedException("Chat model failed, try again later", turn.combined(), exception);
 		}
 		Generation result = response == null ? null : response.getResult();
-		if (result != null && ToolCallLimitExceededException.FINISH_REASON.equals(result.getMetadata().getFinishReason())) {
-			throw new ChatFailedException("Chat model made too many tool calls, try again later");
+		String finishReason = result == null ? null : result.getMetadata().getFinishReason();
+		if (ToolCallLimitExceededException.FINISH_REASON.equals(finishReason)) {
+			throw new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined());
+		}
+		if (OUTPUT_TOKEN_CAP_REASON.equalsIgnoreCase(finishReason)) {
+			log.warn("Chat reply hit the output token cap (finishReason={})", finishReason);
 		}
 		String reply = result == null ? null : result.getOutput().getText();
 		if (reply == null || reply.isBlank()) {
-			throw new ChatFailedException("Chat model returned no reply, try again later");
+			throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
 		}
 		return reply;
 	}
