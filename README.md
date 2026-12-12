@@ -31,7 +31,7 @@ curl -b cookies.txt -X POST localhost:2500/auth/logout
 
 Usernames are 3–30 characters (`a-z`, `A-Z`, `0-9`, `_`, `-`), passwords at least 8. Scripts can skip the session and use HTTP Basic instead: `curl -u alice localhost:2500/items` (curl asks for the password).
 
-Chat messages are 1–300 characters; `tone` is `friendly` (the default), `serious` or `wizard`. The answer is `{reply, combined}`: `combined` holds the result when you asked the game master to combine two items, else `[]`.
+Chat messages are 1–300 characters; `tone` is `friendly` (the default), `serious` or `wizard`. The answer is `{reply, combined}`: `combined` holds the result when you asked the game master to combine two items, else `[]`. If the AI fails, you get a 502 that still lists under `combined` anything combined before the failure.
 
 - Logs and traces: [docs/LOGS.md](docs/LOGS.md), Zipkin at http://localhost:2503
 - On a server: [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md)

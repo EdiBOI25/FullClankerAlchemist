@@ -28,8 +28,10 @@ Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outs
 | `Recipe N (A + B -> X) deleted by admin` | an admin deleted that recipe; the next combine of A + B asks the AI again |
 | `AI result generation failed for A + B; retrying` | the AI call failed (bad key, timeout, rate limit) or returned an invalid item; `ai-service` tries once more |
 | `AI service unavailable for A + B; retrying` | `alchemist-service` can't reach `ai-service` and tries once more; if that fails too, the request returns 503 |
-| `Chat message from alice (tone=…, toolCalls=…, combined=…, outcome=ok\|failed, duration=… ms)` | one chat message; never its text or the reply |
-| `Chat failed` (WARN, with a stack trace) | the chat model failed or returned nothing; the request returned 502 |
+| `Chat message from alice (tone=…, toolCalls=…, refusedToolCalls=…, combineRan=…, outcome=ok\|failed, duration=… ms)` | one chat message that passed validation (a 400, such as an unknown tone, isn't logged); refusedToolCalls counts calls past the 5-call limit, combineRan is true when a combine reached the game (even if it failed); a call whose arguments couldn't be read is in neither count; never the message text or the reply |
+| `Chat reply hit the output token cap (finishReason=…)` (WARN) | the reply was cut off at the 500-token cap and still returned (200); if it shows often, the cap is too low |
+| `Chat failed` (WARN, with a stack trace) | the chat model failed, returned nothing or the message used more than 8 tool calls in all (Spring AI's cap); the request returned 502, and its body lists anything combined before the failure under `combined` |
+| `Chat tool failed` (ERROR, with a stack trace) | a chat tool failed in a way the model can't fix (a bug, the database); the request returned 500 |
 | `Dropped N spans due to ConnectException` | Zipkin isn't reachable; for local runs start it with `docker compose up -d zipkin` |
 | `[SQLITE_CANTOPEN] Unable to open the database file` | the data folder isn't writable; see [SELF-HOSTING.md](SELF-HOSTING.md) step 3 |
 | `Could not check credentials` | a login or Basic request couldn't look up the user (e.g. the database stayed locked); the request returns 500 |

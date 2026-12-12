@@ -48,7 +48,7 @@ alchemist-service/            hexagonal
     ├── domain/
     │   ├── model/            Item, Tag, Recipe, User (JPA entities)
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest, ChatReply (records), Password (constraint),
+    │   │                     Credentials, UserDto, ChatRequest, ChatReply (records), Password, MaxCodePoints (constraints),
     │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
     │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
     │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException
@@ -63,6 +63,7 @@ alchemist-service/            hexagonal
     │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider
     ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
     │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig
+    │                         ChatToolConfig
     └── AlchemistApplication
 ai-service/
 ├── Dockerfile, pom.xml
