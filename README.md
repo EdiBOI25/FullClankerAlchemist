@@ -18,17 +18,20 @@ cp .env.example .env    # set AI_PROVIDER and its API key (ADMIN_USERNAME and AD
 docker compose up -d --build
 ```
 
-Every endpoint except sign-up, login, logout and `/actuator/health` needs a login. Sign up, log in (curl keeps the session cookie in `cookies.txt`), list the four base elements, combine two, and log out (on Windows, use Git Bash or WSL):
+Every endpoint except sign-up, login, logout and `/actuator/health` needs a login. Sign up, log in (curl keeps the session cookie in `cookies.txt`), list the four base elements, combine two, ask the game master, and log out (on Windows, use Git Bash or WSL):
 
 ```bash
 curl -X POST localhost:2500/auth/signup -H "Content-Type: application/json" -d '{"username":"alice","password":"choose-a-password"}'
 curl -c cookies.txt -X POST localhost:2500/auth/login -H "Content-Type: application/json" -d '{"username":"alice","password":"choose-a-password"}'
 curl -b cookies.txt localhost:2500/items
 curl -b cookies.txt -X POST localhost:2500/combine -H "Content-Type: application/json" -d '{"a":"fire","b":"water"}'
+curl -b cookies.txt -X POST localhost:2500/chat -H "Content-Type: application/json" -d '{"message":"What can I make with fire?","tone":"wizard"}'
 curl -b cookies.txt -X POST localhost:2500/auth/logout
 ```
 
 Usernames are 3–30 characters (`a-z`, `A-Z`, `0-9`, `_`, `-`), passwords at least 8. Scripts can skip the session and use HTTP Basic instead: `curl -u alice localhost:2500/items` (curl asks for the password).
+
+Chat messages are 1–300 characters; `tone` is `friendly` (the default), `serious` or `wizard`. The answer is `{reply, combined}`: `combined` holds the result when you asked the game master to combine two items, else `[]`. If the AI fails, you get a 502 that still lists under `combined` anything combined before the failure.
 
 - Logs and traces: [docs/LOGS.md](docs/LOGS.md), Zipkin at http://localhost:2503
 - On a server: [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md)

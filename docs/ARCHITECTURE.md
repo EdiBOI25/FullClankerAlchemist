@@ -48,10 +48,10 @@ alchemist-service/            hexagonal
     ├── domain/
     │   ├── model/            Item, Tag, Recipe, User (JPA entities)
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest (records), Password (constraint),
-    │   │                     Scope (enum: mine or all)
+    │   │                     Credentials, UserDto, ChatRequest, ChatReply (records), Password, MaxCodePoints (constraints),
+    │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
     │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
-    │   │                     AiServiceUnavailableException, UsernameTakenException
+    │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException
     │   └── port/
     │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser
     │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
@@ -63,6 +63,7 @@ alchemist-service/            hexagonal
     │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider
     ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
     │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig
+    │                         ChatToolConfig
     └── AlchemistApplication
 ai-service/
 ├── Dockerfile, pom.xml
@@ -157,7 +158,7 @@ Users arrive in the accounts phase (until then the collection is every item), st
 
 ## Chat and MCP
 
-- `POST /chat {message, tone}` → `ChatController` (adapter.in): `ChatClient` with `GameTools` (which call `port.in`), chat memory per user, tone or role in the system prompt.
+- `POST /chat {message, tone}` → `ChatController` (adapter.in): one `ChatClient` call with `GameTools` (which call `port.in`) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Memory per user comes with #81. Details: [ADR-0014](adr/0014-chat.md).
 - `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
 
 ## Prompts
@@ -166,6 +167,7 @@ Prompt text lives in `src/main/resources/prompts/` of the service that calls the
 
 - Don't describe the output format: `.entity(...)` appends the JSON schema.
 - Escape literal `{` `}` (StringTemplate syntax).
+- Chat has no user template: the message is sent as it is. A user text without params isn't rendered, so `{` `}` in a message are safe.
 
 ## Decisions
 
