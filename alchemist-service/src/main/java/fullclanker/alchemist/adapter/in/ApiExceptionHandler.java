@@ -9,6 +9,7 @@ import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
@@ -69,6 +70,13 @@ public class ApiExceptionHandler {
 	ProblemDetail handleChatFailed(ChatFailedException exception) {
 		log.warn("Chat failed", exception);
 		return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
+	}
+
+	/** A tool failed in a way the model can't fix (a bug, the database); the chat message fails. */
+	@ExceptionHandler(ToolExecutionException.class)
+	ProblemDetail handleToolExecution(ToolExecutionException exception) {
+		log.error("Chat tool failed", exception);
+		return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Chat failed, try again later");
 	}
 
 	@ExceptionHandler(AiServiceUnavailableException.class)

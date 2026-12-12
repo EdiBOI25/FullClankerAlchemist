@@ -17,7 +17,6 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
-import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -36,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -165,7 +165,18 @@ class ChatControllerTest {
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
 
 		assertThat(chat("{\"message\":\"combine fire and water\"}"))
-				.failure().hasCauseInstanceOf(ToolExecutionException.class);
+				.hasStatus(500).hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.bodyJson().extractingPath("$.detail").isEqualTo("Chat failed, try again later");
+	}
+
+	@Test
+	void modelThatKeepsCallingToolsIsStoppedWithBadGateway() {
+		replies(toolCall("list_items", "{}"));
+
+		assertThat(chat("{\"message\":\"what do I have?\"}"))
+				.hasStatus(502)
+				.bodyJson().extractingPath("$.detail").isEqualTo("Chat model made too many tool calls, try again later");
+		verify(chatModel, times(9)).call(any(Prompt.class));
 	}
 
 	@Test
