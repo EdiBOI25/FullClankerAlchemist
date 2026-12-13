@@ -110,22 +110,22 @@ class ChatClientItemGeneratorTest {
 
 	@ParameterizedTest(name = "{2} -> {3}")
 	@MethodSource("accentedNames")
-	void accentedNameIsFoldedToAscii(String a, String b, String name, String folded, String emoji) {
-		reply(item(name, emoji, quoted("food")));
+	void accentedNameIsFoldedToAscii(String a, String b, String name, String folded, String emoji, String tag) {
+		reply(item(name, emoji, quoted(tag)));
 
 		GeneratedItem item = generator.generate(a, b);
 
-		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of("food")));
+		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of(tag)));
 	}
 
 	@ParameterizedTest(name = "{2} -> {3}")
 	@MethodSource("punctuatedNames")
-	void typographicPunctuationAndSpacesAreFoldedToAscii(String a, String b, String name, String folded, String emoji) {
-		reply(item(name, emoji, quoted("magic")));
+	void typographicPunctuationAndSpacesAreFoldedToAscii(String a, String b, String name, String folded, String emoji, String tag) {
+		reply(item(name, emoji, quoted(tag)));
 
 		GeneratedItem item = generator.generate(a, b);
 
-		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of("magic")));
+		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of(tag)));
 	}
 
 	@Test
@@ -270,29 +270,29 @@ class ChatClientItemGeneratorTest {
 
 	static Stream<Arguments> accentedNames() {
 		return Stream.of(
-				Arguments.of("pineapple", "rum", "Piña Colada", "Pina Colada", "🍹"),
-				Arguments.of("cream", "sugar", "Crème Brûlée", "Creme Brulee", "🍮"),
-				Arguments.of("road", "city", "Straße", "Strasse", "🛣️"),
-				Arguments.of("bread", "butter", "Smørrebrød", "Smorrebrod", "🥪"),
-				Arguments.of("book", "knowledge", "Encyclopædia", "Encyclopaedia", "📚"),
-				Arguments.of("beef", "wine", "Bœuf Bourguignon", "Boeuf Bourguignon", "🍲"),
-				Arguments.of("meat", "smoke", "Kiełbasa", "Kielbasa", "🌭"),
-				Arguments.of("city", "factory", "Łódź", "Lodz", "🏭"),
-				Arguments.of("anise", "grape", "Rakı", "Raki", "🥃"),
-				Arguments.of("corn", "water", "Mămăligă", "Mamaliga", "🌽"),
-				Arguments.of("plum", "fire", "Țuică", "Tuica", "🥃"),
-				Arguments.of("oats", "milk", "Müsli", "Musli", "🥣"),
-				Arguments.of("thunder", "hammer", "Þór", "Thor", "⚡"),
-				Arguments.of("ice", "cream", "Ĳsje", "IJsje", "🍦"));
+				Arguments.of("pineapple", "rum", "Piña Colada", "Pina Colada", "🍹", "drink"),
+				Arguments.of("cream", "sugar", "Crème Brûlée", "Creme Brulee", "🍮", "dessert"),
+				Arguments.of("road", "city", "Straße", "Strasse", "🛣️", "road"),
+				Arguments.of("bread", "butter", "Smørrebrød", "Smorrebrod", "🥪", "food"),
+				Arguments.of("book", "knowledge", "Encyclopædia", "Encyclopaedia", "📚", "book"),
+				Arguments.of("beef", "wine", "Bœuf Bourguignon", "Boeuf Bourguignon", "🍲", "food"),
+				Arguments.of("meat", "smoke", "Kiełbasa", "Kielbasa", "🌭", "food"),
+				Arguments.of("city", "factory", "Łódź", "Lodz", "🏭", "city"),
+				Arguments.of("anise", "grape", "Rakı", "Raki", "🥃", "drink"),
+				Arguments.of("corn", "water", "Mămăligă", "Mamaliga", "🌽", "food"),
+				Arguments.of("plum", "fire", "Țuică", "Tuica", "🥃", "drink"),
+				Arguments.of("oats", "milk", "Müsli", "Musli", "🥣", "food"),
+				Arguments.of("thunder", "hammer", "Þór", "Thor", "⚡", "god"),
+				Arguments.of("ice", "cream", "Ĳsje", "IJsje", "🍦", "dessert"));
 	}
 
 	static Stream<Arguments> punctuatedNames() {
 		return Stream.of(
-				Arguments.of("dragon", "fire", "Dragon’s Breath", "Dragon's Breath", "🐉"),
-				Arguments.of("pumpkin", "fire", "Jack–o–Lantern", "Jack-o-Lantern", "🎃"),
-				Arguments.of("stone", "life", "Golem ", "Golem", "🗿"),
-				Arguments.of("ice", "cream", "Ice Cream", "Ice Cream", "🍨"),
-				Arguments.of("pineapple", "fruit punch", "Hawaiʻi Punch", "Hawai'i Punch", "🍍"));
+				Arguments.of("dragon", "fire", "Dragon’s Breath", "Dragon's Breath", "🐉", "fire"),
+				Arguments.of("pumpkin", "fire", "Jack–o–Lantern", "Jack-o-Lantern", "🎃", "halloween"),
+				Arguments.of("stone", "life", "Golem ", "Golem", "🗿", "creature"),
+				Arguments.of("ice", "cream", "Ice Cream", "Ice Cream", "🍨", "dessert"),
+				Arguments.of("pineapple", "fruit punch", "Hawaiʻi Punch", "Hawai'i Punch", "🍍", "drink"));
 	}
 
 	private static String item(String name, String emoji, String tags) {
