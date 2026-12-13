@@ -105,7 +105,7 @@ class ChatClientItemGeneratorTest {
 
 		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
 		verify(model).call(prompt.capture());
-		assertThat(prompt.getValue().getSystemMessage().getText()).contains("Latin letters", "Moskva");
+		assertThat(prompt.getValue().getSystemMessage().getText()).contains("Latin letters", "usual English name", "Moscow, not Moskva");
 	}
 
 	@ParameterizedTest(name = "{2} -> {3}")
