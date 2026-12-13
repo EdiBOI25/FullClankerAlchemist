@@ -82,12 +82,75 @@ class ChatClientItemGeneratorTest {
 	}
 
 	@Test
-	void nonAsciiNameIsAccepted() {
-		reply(item("Piña Colada", "🍹", quoted("drink", "sweet")));
+	void systemPromptAsksForTheEnglishAlphabetOnly() {
+		reply("""
+				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
+				""");
 
-		GeneratedItem item = generator.generate("pineapple", "rum");
+		generator.generate("fire", "water");
 
-		assertThat(item).isEqualTo(new GeneratedItem("Piña Colada", "🍹", List.of("drink", "sweet")));
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model).call(prompt.capture());
+		assertThat(prompt.getValue().getSystemMessage().getText())
+				.contains("English alphabet only", "no accents", "ß as ss", "æ as ae", "œ as oe");
+	}
+
+	@Test
+	void systemPromptAsksForLatinLettersForOtherAlphabets() {
+		reply("""
+				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
+				""");
+
+		generator.generate("fire", "water");
+
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model).call(prompt.capture());
+		assertThat(prompt.getValue().getSystemMessage().getText()).contains("Latin letters", "Moskva");
+	}
+
+	@ParameterizedTest(name = "{2} -> {3}")
+	@MethodSource("accentedNames")
+	void accentedNameIsFoldedToAscii(String a, String b, String name, String folded, String emoji) {
+		reply(item(name, emoji, quoted("food")));
+
+		GeneratedItem item = generator.generate(a, b);
+
+		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of("food")));
+	}
+
+	@ParameterizedTest(name = "{2} -> {3}")
+	@MethodSource("punctuatedNames")
+	void typographicPunctuationAndSpacesAreFoldedToAscii(String a, String b, String name, String folded, String emoji) {
+		reply(item(name, emoji, quoted("magic")));
+
+		GeneratedItem item = generator.generate(a, b);
+
+		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of("magic")));
+	}
+
+	@Test
+	void accentedTagIsFolded() {
+		reply(item("Latte", "☕", quoted("café", "drink")));
+
+		GeneratedItem item = generator.generate("coffee", "milk");
+
+		assertThat(item.tags()).containsExactly("cafe", "drink");
+	}
+
+	@Test
+	void nonLatinNameIsRetriedOnceThenFails() {
+		reply(item("Москва", "🏙️", quoted("city")), item("Москва", "🏙️", quoted("city")));
+
+		assertThatThrownBy(() -> generator.generate("city", "snow"))
+				.isInstanceOf(ItemGenerationException.class)
+				.hasMessageContaining("invalid item")
+				.satisfies(second -> {
+					assertThat(second.getCause()).hasMessageContaining("name");
+					assertThat(second.getSuppressed())
+							.singleElement()
+							.satisfies(first -> assertThat(first.getCause()).hasMessageContaining("name"));
+				});
+		verify(model, times(2)).call(any(Prompt.class));
 	}
 
 	@Test
@@ -133,16 +196,6 @@ class ChatClientItemGeneratorTest {
 		assertThat(item.name()).hasSize(50);
 		assertThat(item.emoji()).hasSize(16);
 		assertThat(item.tags()).hasSize(5);
-	}
-
-	@Test
-	void normalizedTagsAreValidatedAndRetried() {
-		reply(item("Steam", "💨", quoted("İ".repeat(16))), item("Steam", "💨", quoted(" Gas ")));
-
-		GeneratedItem item = generator.generate("fire", "water");
-
-		assertThat(item.tags()).containsExactly("gas");
-		verify(model, times(2)).call(any(Prompt.class));
 	}
 
 	@Test
@@ -210,7 +263,36 @@ class ChatClientItemGeneratorTest {
 				Arguments.of("no tags", item("Steam", "💨", ""), "tags"),
 				Arguments.of("more than 5 tags", item("Steam", "💨", quoted("a", "b", "c", "d", "e", "f")), "tags"),
 				Arguments.of("blank tag", item("Steam", "💨", quoted(" ")), "tags"),
-				Arguments.of("tag over 30 chars", item("Steam", "💨", quoted("a".repeat(31))), "tags"));
+				Arguments.of("tag over 30 chars", item("Steam", "💨", quoted("a".repeat(31))), "tags"),
+				Arguments.of("non-Latin name", item("Пар", "💨", quoted("gas")), "name"),
+				Arguments.of("non-Latin tag", item("Steam", "💨", quoted("蒸気")), "tags"));
+	}
+
+	static Stream<Arguments> accentedNames() {
+		return Stream.of(
+				Arguments.of("pineapple", "rum", "Piña Colada", "Pina Colada", "🍹"),
+				Arguments.of("cream", "sugar", "Crème Brûlée", "Creme Brulee", "🍮"),
+				Arguments.of("road", "city", "Straße", "Strasse", "🛣️"),
+				Arguments.of("bread", "butter", "Smørrebrød", "Smorrebrod", "🥪"),
+				Arguments.of("book", "knowledge", "Encyclopædia", "Encyclopaedia", "📚"),
+				Arguments.of("beef", "wine", "Bœuf Bourguignon", "Boeuf Bourguignon", "🍲"),
+				Arguments.of("meat", "smoke", "Kiełbasa", "Kielbasa", "🌭"),
+				Arguments.of("city", "factory", "Łódź", "Lodz", "🏭"),
+				Arguments.of("anise", "grape", "Rakı", "Raki", "🥃"),
+				Arguments.of("corn", "water", "Mămăligă", "Mamaliga", "🌽"),
+				Arguments.of("plum", "fire", "Țuică", "Tuica", "🥃"),
+				Arguments.of("oats", "milk", "Müsli", "Musli", "🥣"),
+				Arguments.of("thunder", "hammer", "Þór", "Thor", "⚡"),
+				Arguments.of("ice", "cream", "Ĳsje", "IJsje", "🍦"));
+	}
+
+	static Stream<Arguments> punctuatedNames() {
+		return Stream.of(
+				Arguments.of("dragon", "fire", "Dragon’s Breath", "Dragon's Breath", "🐉"),
+				Arguments.of("pumpkin", "fire", "Jack–o–Lantern", "Jack-o-Lantern", "🎃"),
+				Arguments.of("stone", "life", "Golem ", "Golem", "🗿"),
+				Arguments.of("ice", "cream", "Ice Cream", "Ice Cream", "🍨"),
+				Arguments.of("pineapple", "fruit punch", "Hawaiʻi Punch", "Hawai'i Punch", "🍍"));
 	}
 
 	private static String item(String name, String emoji, String tags) {

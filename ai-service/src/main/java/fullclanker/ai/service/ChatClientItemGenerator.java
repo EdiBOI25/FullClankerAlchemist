@@ -12,9 +12,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.text.Normalizer;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.time.Duration;
+import java.util.regex.Pattern;
 
 @Service
 public class ChatClientItemGenerator {
@@ -23,6 +26,26 @@ public class ChatClientItemGenerator {
 
 	private static final Resource SYSTEM_PROMPT = new ClassPathResource("prompts/item-generator-system.st");
 	private static final Resource USER_PROMPT = new ClassPathResource("prompts/item-generator-user.st");
+	private static final Pattern MARKS = Pattern.compile("\\p{M}+");
+	private static final Map<String, String> LETTERS = Map.ofEntries(
+			Map.entry("ß", "ss"), Map.entry("ẞ", "SS"),
+			Map.entry("æ", "ae"), Map.entry("Æ", "AE"),
+			Map.entry("œ", "oe"), Map.entry("Œ", "OE"),
+			Map.entry("ø", "o"), Map.entry("Ø", "O"),
+			Map.entry("ł", "l"), Map.entry("Ł", "L"),
+			Map.entry("ı", "i"),
+			Map.entry("đ", "d"), Map.entry("Đ", "D"),
+			Map.entry("ħ", "h"), Map.entry("Ħ", "H"),
+			Map.entry("ð", "d"), Map.entry("Ð", "D"),
+			Map.entry("þ", "th"), Map.entry("Þ", "Th"),
+			Map.entry("ŧ", "t"), Map.entry("Ŧ", "T"),
+			Map.entry("ŋ", "ng"), Map.entry("Ŋ", "NG"),
+			Map.entry("ə", "e"), Map.entry("Ə", "E"),
+			Map.entry("·", ""),
+			Map.entry("‘", "'"), Map.entry("’", "'"),
+			Map.entry("ʻ", "'"), Map.entry("ʼ", "'"),
+			Map.entry("“", "\""), Map.entry("”", "\""),
+			Map.entry("–", "-"), Map.entry("—", "-"));
 
 	private final ChatClient chat;
 	private final Validator validator;
@@ -75,11 +98,19 @@ public class ChatClientItemGenerator {
 	}
 
 	private GeneratedItem normalize(GeneratedItem item) {
-		String name = item.name() == null ? null : item.name().trim();
+		String name = item.name() == null ? null : fold(item.name()).trim();
 		var tags = item.tags() == null ? null : item.tags().stream()
-				.map(tag -> tag == null ? null : tag.trim().toLowerCase(Locale.ROOT))
+				.map(tag -> tag == null ? null : fold(tag).trim().toLowerCase(Locale.ROOT))
 				.toList();
 		return new GeneratedItem(name, item.emoji(), tags);
+	}
+
+	private static String fold(String text) {
+		String folded = MARKS.matcher(Normalizer.normalize(text, Normalizer.Form.NFKD)).replaceAll("");
+		for (var letter : LETTERS.entrySet()) {
+			folded = folded.replace(letter.getKey(), letter.getValue());
+		}
+		return folded;
 	}
 
 }
