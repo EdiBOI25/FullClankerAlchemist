@@ -41,7 +41,6 @@ class ChatMemoryRestartTest {
 		registry.add("spring.datasource.url", ChatMemoryRestartTest::databaseUrl);
 	}
 
-	/** reason: guard; Spring AI's in-memory default would lose the conversation on restart. */
 	@Test
 	void conversationSurvivesARestart() {
 		String alice = String.valueOf(users.save(new User("alice", "h".repeat(60), Role.USER)).getId());
