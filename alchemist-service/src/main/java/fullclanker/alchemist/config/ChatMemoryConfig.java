@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 public class ChatMemoryConfig {
 
 	/** How many stored messages each user's chat keeps. */
-	public static final int MAX_MESSAGES = 20;
+	private static final int MAX_MESSAGES = 20;
 
 	@Bean
 	ChatMemory chatMemory(ChatMemoryRepository repository) {
