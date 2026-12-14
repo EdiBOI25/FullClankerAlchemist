@@ -6,6 +6,7 @@ import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import fullclanker.alchemist.domain.model.Role;
 import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.in.CreateUser;
+import fullclanker.alchemist.domain.port.in.FindUsers;
 import fullclanker.alchemist.domain.port.out.UserRepository;
 import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,9 @@ class UserServiceTest {
 
 	@Autowired
 	private CreateUser createUser;
+
+	@Autowired
+	private FindUsers findUsers;
 
 	@Autowired
 	private UserRepository users;
@@ -90,6 +94,21 @@ class UserServiceTest {
 		assertThatThrownBy(() -> createUser.create(new Credentials("alice", PASSWORD), null))
 				.isInstanceOf(ConstraintViolationException.class);
 		assertThat(users.findAll()).isEmpty();
+	}
+
+	@Test
+	void idOfReturnsTheUsersId() {
+		createUser.create(new Credentials("Alice", PASSWORD), Role.USER);
+		Long id = users.findByUsernameIgnoreCase("alice").orElseThrow().getId();
+
+		assertThat(findUsers.idOf("Alice")).isEqualTo(id);
+	}
+
+	@Test
+	void idOfAnUnknownUserFails() {
+		assertThatThrownBy(() -> findUsers.idOf("nobody"))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("nobody");
 	}
 
 }

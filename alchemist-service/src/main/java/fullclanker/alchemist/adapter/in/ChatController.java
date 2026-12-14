@@ -4,10 +4,15 @@ import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
+import fullclanker.alchemist.domain.port.in.FindUsers;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.tool.ToolCallLimitExceededException;
@@ -21,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.util.List;
 
 @RestController
 public class ChatController {
@@ -36,19 +42,28 @@ public class ChatController {
 
 	private final GameTools gameTools;
 
-	public ChatController(ChatClient.Builder builder, GameTools gameTools) {
+	private final FindUsers users;
+
+	private final ChatMemory memory;
+
+	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUsers users, ChatMemory memory) {
 		this.chat = builder.build();
 		this.gameTools = gameTools;
+		this.users = users;
+		this.memory = memory;
 	}
 
 	@PostMapping("/chat")
 	public ChatReply chat(@AuthenticationPrincipal UserDetails user, @Valid @RequestBody ChatRequest request) {
 		Tone tone = Tone.from(request.tone());
+		String conversation = String.valueOf(users.idOf(user.getUsername()));
 		ChatTurn turn = new ChatTurn(user.getUsername());
 		long started = System.nanoTime();
 		boolean ok = false;
 		try {
-			String reply = ask(request.message(), tone, turn);
+			List<Message> history = memory.get(conversation);
+			String reply = ask(history, request.message(), tone, turn);
+			memory.add(conversation, List.of(new UserMessage(request.message()), new AssistantMessage(reply)));
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
@@ -62,11 +77,12 @@ public class ChatController {
 	 * A failed or empty model call becomes a 502 that still carries the message's combines; a tool's own failure stays
 	 * as it is (500), since the model didn't cause it. A reply cut off by the output token cap is still returned.
 	 */
-	private String ask(String message, Tone tone, ChatTurn turn) {
+	private String ask(List<Message> history, String message, Tone tone, ChatTurn turn) {
 		ChatResponse response;
 		try {
 			response = chat.prompt()
 					.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()))
+					.messages(history)
 					.user(message)
 					.tools(gameTools)
 					.toolContext(turn.toolContext())
