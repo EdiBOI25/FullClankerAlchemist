@@ -19,10 +19,13 @@ import org.springframework.ai.model.tool.ToolCallLimitExceededException;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
@@ -71,6 +74,13 @@ public class ChatController {
 					turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
 					ok ? "ok" : "failed", Duration.ofNanos(System.nanoTime() - started).toMillis());
 		}
+	}
+
+	@DeleteMapping("/chat")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void clear(@AuthenticationPrincipal UserDetails user) {
+		memory.clear(String.valueOf(users.idOf(user.getUsername())));
+		log.info("Chat memory cleared for {}", user.getUsername());
 	}
 
 	/**

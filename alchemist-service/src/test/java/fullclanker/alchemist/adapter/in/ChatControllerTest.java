@@ -364,6 +364,44 @@ class ChatControllerTest {
 	}
 
 	@Test
+	void clearingTheChatAnswersNoContentAndTheNextMessageHasNoHistory() {
+		replies(text("Try fire + water."), text("Hello again!"));
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatusOk();
+
+		assertThat(clearChat()).hasStatus(204).body().isEmpty();
+
+		assertThat(chat("{\"message\":\"hi\"}")).hasStatusOk();
+		assertThat(sentAfterTheSystemPrompt()).extracting(Message::getText).containsExactly("hi");
+	}
+
+	@Test
+	void clearingAnEmptyChatAnswersNoContent() {
+		assertThat(clearChat()).hasStatus(204).body().isEmpty();
+	}
+
+	@Test
+	void clearingTheChatLeavesOtherUsersConversations() {
+		replies(text("to player"), text("to other"));
+		assertThat(chat("{\"message\":\"player asks\"}")).hasStatusOk();
+		assertThat(chatAs(TestPlayer.OTHER_USERNAME, "{\"message\":\"other asks\"}")).hasStatusOk();
+
+		assertThat(clearChat().header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(TestPlayer.OTHER_USERNAME)))
+				.hasStatus(204);
+
+		assertThat(storedTexts(TestPlayer.OTHER_USERNAME)).isEmpty();
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("player asks", "to player");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void clearingTheChatIsLogged(CapturedOutput output) {
+		assertThat(clearChat()).hasStatus(204);
+
+		assertThat(output.getOut().lines().filter(line -> line.contains("Chat memory cleared for player")))
+				.singleElement().asString().contains(" INFO ");
+	}
+
+	@Test
 	void replyTextIsLeftOutOfToString() {
 		assertThat(new ChatReply("Fire meets water: you made Steam!", List.of()).toString())
 				.doesNotContain("Fire meets water");
@@ -371,6 +409,10 @@ class ChatControllerTest {
 
 	private MockMvcTester.MockMvcRequestBuilder chat(String body) {
 		return mvc.post().uri("/chat").contentType(MediaType.APPLICATION_JSON).content(body);
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder clearChat() {
+		return mvc.delete().uri("/chat");
 	}
 
 	private MockMvcTester.MockMvcRequestBuilder chatAs(String username, String body) {

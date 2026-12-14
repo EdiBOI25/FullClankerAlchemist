@@ -87,6 +87,17 @@ class SecurityTest {
 				.POST(HttpRequest.BodyPublishers.ofString("{\"message\":\"hi\"}"))));
 	}
 
+	/** reason: guard; anyRequest().authenticated() already covers it. */
+	@Test
+	void clearingTheChatWithoutCredentialsIsUnauthorized() throws Exception {
+		assertUnauthorized(send(request("/chat").DELETE()));
+	}
+
+	@Test
+	void adminCanClearTheirChat() throws Exception {
+		assertThat(send(request("/chat", ADMIN, ADMIN_PASSWORD).DELETE()).statusCode()).isEqualTo(204);
+	}
+
 	/** An unknown tone is refused before the model is called, so a 400 shows the admin got past security. */
 	@Test
 	void adminCanChat() throws Exception {
