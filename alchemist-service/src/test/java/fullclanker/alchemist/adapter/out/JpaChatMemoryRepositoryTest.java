@@ -114,6 +114,19 @@ class JpaChatMemoryRepositoryTest {
 						tuple(MessageType.ASSISTANT, "You made steam!"));
 	}
 
+	/** reason: guard; providers may send text with a tool call, which is still a tool step. */
+	@Test
+	void toolCallStepWithTextIsNotStored() {
+		memory.saveAll(alice, List.of(
+				new UserMessage("Combine fire and water"),
+				AssistantMessage.builder().content("Let me combine those.").toolCalls(List.of(
+						new AssistantMessage.ToolCall("call-1", "function", "combine", "{\"a\":\"fire\",\"b\":\"water\"}"))).build(),
+				new AssistantMessage("You made steam!")));
+
+		assertThat(memory.findByConversationId(alice)).extracting(Message::getText)
+				.containsExactly("Combine fire and water", "You made steam!");
+	}
+
 	@Test
 	void textOver4000CharactersIsStoredCutWithoutSplittingAnEmoji() {
 		memory.saveAll(alice, List.of(new UserMessage("hi"), new AssistantMessage("a" + "🔥".repeat(4000))));
