@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
+import fullclanker.alchemist.domain.exception.ChatBusyException;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.port.in.FindUsers;
 import jakarta.validation.Valid;
@@ -30,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 public class ChatController {
@@ -49,6 +52,9 @@ public class ChatController {
 
 	private final ChatMemory memory;
 
+	/** Ids of users with a chat request running. */
+	private final Set<Long> busy = ConcurrentHashMap.newKeySet();
+
 	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUsers users, ChatMemory memory) {
 		this.chat = builder.build();
 		this.gameTools = gameTools;
@@ -59,10 +65,12 @@ public class ChatController {
 	@PostMapping("/chat")
 	public ChatReply chat(@AuthenticationPrincipal UserDetails user, @Valid @RequestBody ChatRequest request) {
 		Tone tone = Tone.from(request.tone());
-		String conversation = String.valueOf(users.idOf(user.getUsername()));
+		long userId = users.idOf(user.getUsername());
+		String conversation = String.valueOf(userId);
 		ChatTurn turn = new ChatTurn(user.getUsername());
 		long started = System.nanoTime();
 		boolean ok = false;
+		lock(userId);
 		try {
 			List<Message> history = memory.get(conversation);
 			String reply = ask(history, request.message(), tone, turn);
@@ -70,6 +78,7 @@ public class ChatController {
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
+			busy.remove(userId);
 			log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms)",
 					turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
 					ok ? "ok" : "failed", Duration.ofNanos(System.nanoTime() - started).toMillis());
@@ -79,8 +88,21 @@ public class ChatController {
 	@DeleteMapping("/chat")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void clear(@AuthenticationPrincipal UserDetails user) {
-		memory.clear(String.valueOf(users.idOf(user.getUsername())));
+		long userId = users.idOf(user.getUsername());
+		lock(userId);
+		try {
+			memory.clear(String.valueOf(userId));
+		} finally {
+			busy.remove(userId);
+		}
 		log.info("Chat memory cleared for {}", user.getUsername());
+	}
+
+	/** Marks the user's chat busy, or throws if it already is. */
+	private void lock(long userId) {
+		if (!busy.add(userId)) {
+			throw new ChatBusyException();
+		}
 	}
 
 	/**

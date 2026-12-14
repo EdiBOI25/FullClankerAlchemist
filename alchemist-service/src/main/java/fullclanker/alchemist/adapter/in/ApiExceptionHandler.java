@@ -1,6 +1,7 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
+import fullclanker.alchemist.domain.exception.ChatBusyException;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
@@ -48,6 +49,11 @@ public class ApiExceptionHandler {
 
 	@ExceptionHandler(UsernameTakenException.class)
 	ProblemDetail handleUsernameTaken(UsernameTakenException exception) {
+		return problem(HttpStatus.CONFLICT, exception.getMessage());
+	}
+
+	@ExceptionHandler(ChatBusyException.class)
+	ProblemDetail handleChatBusy(ChatBusyException exception) {
 		return problem(HttpStatus.CONFLICT, exception.getMessage());
 	}
 
