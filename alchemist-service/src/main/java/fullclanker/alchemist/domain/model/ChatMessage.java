@@ -37,7 +37,7 @@ public class ChatMessage {
 	@NotNull
 	private ChatRole role;
 
-	@Column(nullable = false, length = MAX_CONTENT, check = @CheckConstraint(constraint = "length(content) between 1 and 4000"))
+	@Column(nullable = false, length = MAX_CONTENT, check = @CheckConstraint(constraint = "length(content) between 1 and " + MAX_CONTENT))
 	@NotBlank
 	@MaxCodePoints(MAX_CONTENT)
 	private String content;
