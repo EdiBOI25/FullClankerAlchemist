@@ -6,7 +6,7 @@ import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import fullclanker.alchemist.domain.model.Role;
 import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.in.CreateUser;
-import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.in.FindUserId;
 import fullclanker.alchemist.domain.port.out.UserRepository;
 import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ class UserServiceTest {
 	private CreateUser createUser;
 
 	@Autowired
-	private FindUsers findUsers;
+	private FindUserId findUsers;
 
 	@Autowired
 	private UserRepository users;

@@ -54,7 +54,7 @@ alchemist-service/            hexagonal
     │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException,
     │   │                     ChatBusyException
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUsers,
+    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUserId,
     │       │                 FindChatHistory, RememberChat, ForgetChat
     │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
     │                         ChatMessageRepository, ItemGenerator, ItemSearch, IconProvider
@@ -106,7 +106,7 @@ mcp-server/
 | `FindItems` | in | `ItemService` |
 | `FindRecipes` | in | `RecipeService` |
 | `DeleteRecipe` | in | `RecipeService` |
-| `CreateUser`, `FindUsers` | in | `UserService` |
+| `CreateUser`, `FindUserId` | in | `UserService` |
 | `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |

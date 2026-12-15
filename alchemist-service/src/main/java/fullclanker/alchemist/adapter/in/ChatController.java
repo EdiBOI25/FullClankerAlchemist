@@ -7,7 +7,7 @@ import fullclanker.alchemist.domain.dto.Tone;
 import fullclanker.alchemist.domain.exception.ChatBusyException;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
-import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.in.FindUserId;
 import fullclanker.alchemist.domain.port.in.ForgetChat;
 import fullclanker.alchemist.domain.port.in.RememberChat;
 import jakarta.validation.Valid;
@@ -51,7 +51,7 @@ public class ChatController {
 
 	private final GameTools gameTools;
 
-	private final FindUsers users;
+	private final FindUserId users;
 
 	private final FindChatHistory findHistory;
 
@@ -62,7 +62,7 @@ public class ChatController {
 	/** Ids of users with a chat request running. */
 	private final Set<Long> busy = ConcurrentHashMap.newKeySet();
 
-	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUsers users, FindChatHistory findHistory,
+	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUserId users, FindChatHistory findHistory,
 			RememberChat rememberChat, ForgetChat forgetChat) {
 		this.chat = builder.build();
 		this.gameTools = gameTools;

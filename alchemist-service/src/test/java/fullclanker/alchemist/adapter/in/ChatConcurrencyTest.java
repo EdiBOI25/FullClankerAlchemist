@@ -3,7 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.application.ChatHistoryService;
 import fullclanker.alchemist.domain.model.ChatMessage;
-import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.in.FindUserId;
 import fullclanker.alchemist.domain.port.out.ChatMessageRepository;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.AfterEach;
@@ -85,7 +85,7 @@ class ChatConcurrencyTest {
 	private ChatMessageRepository storedMessages;
 
 	@Autowired
-	private FindUsers users;
+	private FindUserId users;
 
 	@Autowired
 	private JdbcTemplate jdbc;
