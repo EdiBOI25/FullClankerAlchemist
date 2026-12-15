@@ -30,7 +30,7 @@ class UserServiceTest {
 	private CreateUser createUser;
 
 	@Autowired
-	private FindUserId findUsers;
+	private FindUserId findUserId;
 
 	@Autowired
 	private UserRepository users;
@@ -101,12 +101,12 @@ class UserServiceTest {
 		createUser.create(new Credentials("Alice", PASSWORD), Role.USER);
 		Long id = users.findByUsernameIgnoreCase("alice").orElseThrow().getId();
 
-		assertThat(findUsers.idOf("Alice")).isEqualTo(id);
+		assertThat(findUserId.idOf("Alice")).isEqualTo(id);
 	}
 
 	@Test
 	void idOfAnUnknownUserFails() {
-		assertThatThrownBy(() -> findUsers.idOf("nobody"))
+		assertThatThrownBy(() -> findUserId.idOf("nobody"))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("nobody");
 	}
