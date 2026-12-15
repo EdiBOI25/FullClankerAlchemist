@@ -48,24 +48,24 @@ alchemist-service/            hexagonal
     ├── domain/
     │   ├── model/            Item, Tag, Recipe, User, ChatMessage (JPA entities), ChatRole (enum: user or assistant)
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest, ChatReply (records), Password, MaxCodePoints (constraints),
+    │   │                     Credentials, UserDto, ChatRequest, ChatReply, ChatEntry (records), Password, MaxCodePoints (constraints),
     │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
     │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
     │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException,
     │   │                     ChatBusyException
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUsers
+    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUsers,
+    │       │                 FindChatHistory, RememberChat, ForgetChat
     │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
     │                         ChatMessageRepository, ItemGenerator, ItemSearch, IconProvider
-    ├── application/          CombineService, ItemService, RecipeService, UserService
+    ├── application/          CombineService, ItemService, RecipeService, UserService, ChatHistoryService
     ├── adapter/
     │   ├── in/               ItemController, RecipeController, CombineController, AuthController,
     │   │                     ChatController, GameTools (chat)
-    │   └── out/              HttpItemGenerator, JpaChatMemoryRepository (chat memory), ChromaItemSearch,
-    │                         IconifyIconProvider
+    │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider
     ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
     │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig,
-    │                         ChatToolConfig, ChatMemoryConfig
+    │                         ChatToolConfig
     └── AlchemistApplication
 ai-service/
 ├── Dockerfile, pom.xml
@@ -107,6 +107,7 @@ mcp-server/
 | `FindRecipes` | in | `RecipeService` |
 | `DeleteRecipe` | in | `RecipeService` |
 | `CreateUser`, `FindUsers` | in | `UserService` |
+| `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
 | `ItemSearch` | out | `ChromaItemSearch` |
@@ -162,7 +163,7 @@ Users arrive in the accounts phase (until then the collection is every item), st
 ## Chat and MCP
 
 - `POST /chat {message, tone}` → `ChatController` (adapter.in): one `ChatClient` call with `GameTools` (which call `port.in`) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Details: [ADR-0014](adr/0014-chat.md).
-- Memory: each user's last 20 messages live in `chat_message`. `JpaChatMemoryRepository` (adapter.out) implements Spring AI's `ChatMemoryRepository`. `ChatController` uses Spring AI's `ChatMemory` directly, like `ChatClient`, without a memory advisor: it saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages; one chat request per user runs at a time (409 otherwise).
+- Memory: each user's last 20 messages live in `chat_message`. `ChatController` reaches them through `FindChatHistory`, `RememberChat` and `ForgetChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages; one chat request per user runs at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
 - `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
 
 ## Prompts
