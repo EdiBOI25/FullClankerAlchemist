@@ -105,7 +105,7 @@ public class GameTools {
 		});
 	}
 
-	/** No ChatTurn means the chat endpoint didn't pass one: a bug in our code that the model can't fix, so it fails the request. */
+	/** No ChatTurn means the chat didn't pass one: a bug in our code that the model can't fix, so it fails the request. */
 	private static ChatTurn turnOf(ToolContext toolContext) {
 		if (toolContext != null && toolContext.getContext().get(ChatTurn.CONTEXT_KEY) instanceof ChatTurn turn) {
 			return turn;
