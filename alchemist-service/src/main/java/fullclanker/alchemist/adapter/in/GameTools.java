@@ -6,6 +6,7 @@ import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.InvalidToolInputException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.in.FindItems;
 import fullclanker.alchemist.domain.port.in.FindRecipes;
@@ -104,7 +105,6 @@ public class GameTools {
 		});
 	}
 
-	/** No ChatTurn means the chat endpoint didn't pass one: a bug in our code that the model can't fix, so it fails the request. */
 	private static ChatTurn turnOf(ToolContext toolContext) {
 		if (toolContext != null && toolContext.getContext().get(ChatTurn.CONTEXT_KEY) instanceof ChatTurn turn) {
 			return turn;

@@ -2,7 +2,7 @@
 
 Microservices, why: [ADR-0010](adr/0010-microservices.md). `alchemist-service` is hexagonal (ports & adapters), why: [ADR-0004](adr/0004-hexagonal-architecture.md).
 
-> Target design: services and classes for later phases ([PLAN.md](PLAN.md)) are listed here before they exist.
+> Target design: services, ports and flows for later phases ([PLAN.md](PLAN.md)) are listed here before they exist.
 
 ## Services
 
@@ -46,59 +46,49 @@ alchemist-service/            hexagonal
 ├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/alchemist/
     ├── domain/
-    │   ├── model/            Item, Tag, Recipe, User, ChatMessage (JPA entities), ChatRole (enum: user or assistant)
-    │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest, ChatReply, ChatEntry (records), Password, MaxCodePoints (constraints),
-    │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
-    │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
-    │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException,
-    │   │                     ChatBusyException
+    │   ├── model/            JPA entities and their enums, plus ChatTurn (a chat message's tool state, not stored)
+    │   ├── dto/              records passed through the API and the ports, validation constraints, enums like Scope and Tone
+    │   ├── exception/        domain exceptions
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUserId,
-    │       │                 FindChatHistory, RememberChat, ForgetChat
-    │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
-    │                         ChatMessageRepository, ItemGenerator, ItemSearch, IconProvider
-    ├── application/          CombineService, ItemService, RecipeService, UserService, ChatHistoryService
+    │       ├── in/           one interface per use case the adapters call
+    │       └── out/          Spring Data repositories and interfaces to outside services
+    ├── application/          services implementing port.in
     ├── adapter/
-    │   ├── in/               ItemController, RecipeController, CombineController, AuthController,
-    │   │                     ChatController, GameTools (chat)
-    │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider
-    ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
-    │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig,
-    │                         ChatToolConfig
+    │   ├── in/               REST controllers, their exception handler, GameTools (the chat model's tools)
+    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Chroma, Iconify)
+    ├── config/               wiring, security, seeders, SQLite dialect, AI provider checks
     └── AlchemistApplication
-ai-service/
+ai-service/                   plain folders
 ├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/ai/
-    ├── controller/           GenerateController, GenerateExceptionHandler
-    ├── service/              ChatClientItemGenerator
-    ├── dto/                  GenerateRequest, GeneratedItem
-    ├── exception/            ItemGenerationException
-    ├── config/               AiProviderCheck, GeminiClientConfig
+    ├── controller/           POST /generate and its exception handler
+    ├── service/              item generation through ChatClient
+    ├── dto/, exception/      request and response records, the generation failure
+    ├── config/               AI provider check and client settings
     └── AiApplication
-mcp-server/
+mcp-server/                   planned
 └── src/main/java/fullclanker/mcp/
-    ├── tool/                 AlchemistTools (list_items, combine, get_recipe, search_items)
-    ├── dto/                  ItemDto, RecipeDto, CombineResult (copies of alchemist's JSON)
+    ├── tool/                 MCP tools that call alchemist-service's REST API
+    ├── dto/                  copies of alchemist's JSON
     ├── config/               tool registration, RestClient to alchemist-service
     └── McpApplication
 ```
 
-`src/test/java` mirrors `src/main/java` in every module. Planned names; classes are added as the features get built.
+`src/test/java` mirrors `src/main/java` in every module. The tree says what goes where; the class names are in the code.
 
 ## alchemist-service layers
 
 | Layer | Package | Contains | May depend on |
 |---|---|---|---|
 | Domain | `domain` | entities (`model`), DTO records (`dto`), exceptions (`exception`), ports (`port.in`, `port.out`) | nothing |
-| Application | `application` | services implementing `port.in` | `domain` |
-| Adapters | `adapter.in`, `adapter.out` | REST, chat / ai-service, Chroma, Iconify | `application`, `domain` |
+| Application | `application` | services implementing `port.in` | `domain`; another service only through its `port.in` |
+| Adapters | `adapter.in`, `adapter.out` | REST, chat / ai-service, AI provider (chat), Chroma, Iconify | `application`, `domain` |
 | Config | `config` | wiring, security | everything |
 
 **Dependency rule:** `adapter → application → domain`. `domain` never imports `application` or `adapter`. `application` knows nothing about HTTP, chat or MCP.
 
-- **in** = the outside calls the service (Postman, chat, `mcp-server`).
-- **out** = the service calls the outside (DB, `ai-service`, Chroma, Iconify).
+- **in** = the outside calls the service (Postman, chat, `mcp-server`); another service may call a `port.in` too.
+- **out** = the service calls the outside (DB, `ai-service`, AI provider (chat), Chroma, Iconify).
 
 | Port | Direction | Implemented by |
 |---|---|---|
@@ -108,10 +98,12 @@ mcp-server/
 | `DeleteRecipe` | in | `RecipeService` |
 | `CreateUser`, `FindUserId` | in | `UserService` |
 | `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
+| `SendChatMessage` | in | `ChatService` |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
 | `ItemSearch` | out | `ChromaItemSearch` |
 | `IconProvider` | out | `IconifyIconProvider` |
+| `ChatAssistant` | out | `ChatClientAssistant` (calls the AI provider through Spring AI's `ChatClient`) |
 
 ## Database
 
@@ -162,8 +154,8 @@ Users arrive in the accounts phase (until then the collection is every item), st
 
 ## Chat and MCP
 
-- `POST /chat {message, tone}` → `ChatController` (adapter.in): one `ChatClient` call with `GameTools` (which call `port.in`) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Details: [ADR-0014](adr/0014-chat.md).
-- Memory: each user's last 20 messages live in `chat_message`. `ChatController` reaches them through `FindChatHistory`, `RememberChat` and `ForgetChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages; one chat request per user runs at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
+- `POST /chat {message, tone}` → `ChatController` (adapter.in) → `SendChatMessage` → `ChatService` (application) → `ChatAssistant` → `ChatClientAssistant` (adapter.out): one `ChatClient` call with `GameTools` (which call `port.in`; `config` hands them over as tool callbacks) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Details: [ADR-0014](adr/0014-chat.md), [ADR-0016](adr/0016-chat-model-through-ports.md).
+- Memory: each user's last 20 messages live in `chat_message`. `ChatService` reads and saves them through `FindChatHistory` and `RememberChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages through `ForgetChat`; `ChatController` lets one chat request per user run at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
 - `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
 
 ## Prompts

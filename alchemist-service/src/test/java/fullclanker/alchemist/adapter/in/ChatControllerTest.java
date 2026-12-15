@@ -5,6 +5,7 @@ import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -54,6 +58,9 @@ import static org.mockito.Mockito.when;
 @Import(TestPlayer.class)
 @Transactional
 class ChatControllerTest {
+
+	/** The timestamp that starts each log record. */
+	private static final Pattern LOG_RECORD_START = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T");
 
 	@Autowired
 	private MockMvcTester mvc;
@@ -270,6 +277,32 @@ class ChatControllerTest {
 
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
+	void toolFailureIsLoggedAsAnErrorWithTheToolsMessage(CapturedOutput output) {
+		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
+
+		assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatus(500);
+
+		List<String> logged = loggedRecord(output, "Chat tool failed");
+		assertThat(logged.getFirst()).contains(" ERROR ");
+		assertThat(logged.get(1)).endsWith(": unexpected");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void modelFailureIsLoggedAsAWarningWithTheModelsException(CapturedOutput output) {
+		when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Failed to generate content"));
+
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatus(502);
+
+		List<String> logged = loggedRecord(output, "Chat failed");
+		assertThat(logged.getFirst()).contains(" WARN ");
+		assertThat(logged.get(1)).endsWith(": Chat model failed, try again later");
+		assertThat(logged).contains("Caused by: java.lang.RuntimeException: Failed to generate content");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
 	void modelThatKeepsCallingToolsIsStoppedWithBadGateway(CapturedOutput output) {
 		replies(toolCall("list_items", "{}"));
 
@@ -468,6 +501,17 @@ class ChatControllerTest {
 	/** The texts stored in the user's chat memory, oldest first. */
 	private List<String> storedTexts(String username) {
 		return findHistory.historyOf(username).stream().map(ChatEntry::content).toList();
+	}
+
+	/** The single log record ending with the message: its non-blank lines. */
+	private static List<String> loggedRecord(CapturedOutput output, String message) {
+		List<String> lines = output.getOut().lines().toList();
+		List<Integer> starts = IntStream.range(0, lines.size()).filter(i -> lines.get(i).endsWith(message)).boxed().toList();
+		assertThat(starts).hasSize(1);
+		return Stream.concat(Stream.of(lines.get(starts.getFirst())), lines.stream().skip(starts.getFirst() + 1)
+						.takeWhile(line -> !LOG_RECORD_START.matcher(line).lookingAt())
+						.filter(line -> !line.isBlank()))
+				.toList();
 	}
 
 	/** The model answers each call with the next message, the last one repeated. */

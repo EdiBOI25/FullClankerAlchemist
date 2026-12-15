@@ -8,6 +8,7 @@ import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;
@@ -244,7 +245,7 @@ class GameToolsTest {
 		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		CombineResult result = combineResult(tools.combine("Earth", " water ", new ToolContext(turn.toolContext())));
+		CombineResult result = combineResult(tools.combine("Earth", " water ", contextOf(turn)));
 
 		assertThat(result.item().name()).isEqualTo("Mud");
 		assertThat(result.newForUser()).isTrue();
@@ -278,7 +279,7 @@ class GameToolsTest {
 	void combiningAnItemIDontOwnIsReportedAsUnknown() {
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		assertThat(tools.combine("lava", "water", new ToolContext(turn.toolContext())))
+		assertThat(tools.combine("lava", "water", contextOf(turn)))
 				.isEqualTo(new ToolError("Unknown item: lava"));
 		assertThat(turn.combined()).isEmpty();
 		verifyNoInteractions(generator);
@@ -305,7 +306,7 @@ class GameToolsTest {
 				"AI service is unavailable for water + earth, try again later", new RuntimeException("refused")));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		assertThat(tools.combine("water", "earth", new ToolContext(turn.toolContext())))
+		assertThat(tools.combine("water", "earth", contextOf(turn)))
 				.isEqualTo(new ToolError("AI service is unavailable for water + earth, try again later"));
 		assertThat(turn.combined()).isEmpty();
 		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
@@ -317,7 +318,7 @@ class GameToolsTest {
 				.thenThrow(new ItemGenerationException("AI call failed for water + earth"));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		assertThat(tools.combine("water", "earth", new ToolContext(turn.toolContext())))
+		assertThat(tools.combine("water", "earth", contextOf(turn)))
 				.isEqualTo(new ToolError("AI call failed for water + earth"));
 		assertThat(turn.combined()).isEmpty();
 		assertThat(turn.combineRan()).isTrue();
@@ -327,7 +328,7 @@ class GameToolsTest {
 	@Test
 	void aSecondCombineIsRefusedWithoutCallingTheAi() {
 		ChatTurn turn = new ChatTurn(PLAYER);
-		ToolContext context = new ToolContext(turn.toolContext());
+		ToolContext context = contextOf(turn);
 		CombineResult steam = combineResult(tools.combine("fire", "water", context));
 
 		assertThat(tools.combine("water", "earth", context)).isEqualTo(COMBINE_LIMIT);
@@ -349,7 +350,7 @@ class GameToolsTest {
 	@Test
 	void aRejectedNameDoesNotUseUpTheMessagesCombine() {
 		ChatTurn turn = new ChatTurn(PLAYER);
-		ToolContext context = new ToolContext(turn.toolContext());
+		ToolContext context = contextOf(turn);
 		assertThat(tools.combine("", "water", context)).isEqualTo(BAD_ITEM);
 		assertThat(turn.combineRan()).isFalse();
 
@@ -359,7 +360,7 @@ class GameToolsTest {
 	@Test
 	void aCombinePastTheCallLimitIsRefusedAndChangesNothing() {
 		ChatTurn turn = new ChatTurn(PLAYER);
-		ToolContext context = new ToolContext(turn.toolContext());
+		ToolContext context = contextOf(turn);
 		for (int call = 0; call < 5; call++) {
 			tools.listItems(null, null, context);
 		}
@@ -435,7 +436,7 @@ class GameToolsTest {
 	void everyCallPastTheLimitInAMessageReachesTheModelAsOurLimitError() {
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()),
+		List<ToolResponse> responses = runToolCalls(contextOf(turn),
 				Collections.nCopies(8, toolCall("list_items", "{}")));
 
 		assertThat(responses).hasSize(8);
@@ -451,7 +452,7 @@ class GameToolsTest {
 	void everyCombinePastTheLimitInAMessageReachesTheModelAsOurLimitError() {
 		ChatTurn turn = new ChatTurn(PLAYER);
 
-		List<ToolResponse> responses = runToolCalls(new ToolContext(turn.toolContext()), List.of(
+		List<ToolResponse> responses = runToolCalls(contextOf(turn), List.of(
 				toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
 				toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}"),
 				toolCall("combine", "{\"a\":\"water\",\"b\":\"air\"}")));
@@ -468,7 +469,7 @@ class GameToolsTest {
 	@Test
 	void theSixthCallIsRefused() {
 		ChatTurn turn = new ChatTurn(PLAYER);
-		ToolContext context = new ToolContext(turn.toolContext());
+		ToolContext context = contextOf(turn);
 		for (int call = 0; call < 3; call++) {
 			assertThat(itemNames(tools.listItems(null, null, context))).isEqualTo(PLAYER_ITEMS);
 		}
@@ -549,7 +550,11 @@ class GameToolsTest {
 	}
 
 	private static ToolContext contextOf(String username) {
-		return new ToolContext(new ChatTurn(username).toolContext());
+		return contextOf(new ChatTurn(username));
+	}
+
+	private static ToolContext contextOf(ChatTurn turn) {
+		return new ToolContext(Map.of(ChatTurn.CONTEXT_KEY, turn));
 	}
 
 	@SuppressWarnings("unchecked")
