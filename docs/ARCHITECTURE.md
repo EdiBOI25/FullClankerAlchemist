@@ -81,13 +81,13 @@ mcp-server/                   planned
 | Layer | Package | Contains | May depend on |
 |---|---|---|---|
 | Domain | `domain` | entities (`model`), DTO records (`dto`), exceptions (`exception`), ports (`port.in`, `port.out`) | nothing |
-| Application | `application` | services implementing `port.in` | `domain` |
+| Application | `application` | services implementing `port.in` | `domain`; another service only through its `port.in` |
 | Adapters | `adapter.in`, `adapter.out` | REST, chat / ai-service, AI provider (chat), Chroma, Iconify | `application`, `domain` |
 | Config | `config` | wiring, security | everything |
 
 **Dependency rule:** `adapter → application → domain`. `domain` never imports `application` or `adapter`. `application` knows nothing about HTTP, chat or MCP.
 
-- **in** = the outside calls the service (Postman, chat, `mcp-server`).
+- **in** = the outside calls the service (Postman, chat, `mcp-server`); another service may call a `port.in` too.
 - **out** = the service calls the outside (DB, `ai-service`, AI provider (chat), Chroma, Iconify).
 
 | Port | Direction | Implemented by |
