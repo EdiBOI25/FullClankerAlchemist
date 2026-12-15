@@ -1,6 +1,6 @@
 # 15. Chat memory through our own ports
 
-**Status:** Accepted (amends the memory section and the Spring AI 2.1 consequence of [ADR-0014](0014-chat.md))
+**Status:** Accepted (amends the memory section and the Spring AI 2.1 consequence of [ADR-0014](0014-chat.md)); its lines on `ChatController`'s `ChatClient` call and on the controller calling `remember` are amended by [ADR-0016](0016-chat-model-through-ports.md)
 
 ## Context
 [ADR-0014](0014-chat.md) stored chat memory through our own JPA implementation of Spring AI's `ChatMemoryRepository`, with Spring AI's `MessageWindowChatMemory` keeping the last 20 messages. That breaks the hexagonal rules in [AGENTS.md](../../AGENTS.md): the JPA class in `adapter.out` implemented Spring AI's interface instead of one of our `port.out`s, and `ChatController` (`adapter.in`) called Spring AI's `ChatMemory` instead of a `port.in`. The `application` layer may not hold chat types, so Spring AI's classes can't move there either.
