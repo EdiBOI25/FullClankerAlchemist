@@ -121,7 +121,7 @@ class ChatServiceTest {
 
 		sendChat.send(TestPlayer.USERNAME, "combine fire and water", Tone.WIZARD);
 
-		assertThat(output.getOut()).contains(
+		assertThat(messageLine(output)).contains(" INFO ",
 				"Chat message from player (tone=WIZARD, toolCalls=1, refusedToolCalls=0, combineRan=true, outcome=ok, duration=");
 	}
 
@@ -138,7 +138,7 @@ class ChatServiceTest {
 		assertThatThrownBy(() -> sendChat.send(TestPlayer.USERNAME, "what do I have?", Tone.FRIENDLY))
 				.isInstanceOf(ChatFailedException.class);
 
-		assertThat(output.getOut()).contains(
+		assertThat(messageLine(output)).contains(" INFO ",
 				"Chat message from player (tone=FRIENDLY, toolCalls=1, refusedToolCalls=1, combineRan=false, outcome=failed, duration=");
 	}
 
@@ -151,8 +151,15 @@ class ChatServiceTest {
 		assertThatThrownBy(() -> sendChat.send(TestPlayer.USERNAME, "hi", Tone.FRIENDLY)).isSameAs(failure);
 
 		verify(assistant, never()).reply(any(), any(), any(), any());
-		assertThat(output.getOut()).contains(
+		assertThat(messageLine(output)).contains(" INFO ",
 				"Chat message from player (tone=FRIENDLY, toolCalls=0, refusedToolCalls=0, combineRan=false, outcome=failed, duration=");
+	}
+
+	/** The single per-message log line. */
+	private static String messageLine(CapturedOutput output) {
+		List<String> lines = output.getOut().lines().filter(line -> line.contains("Chat message from player")).toList();
+		assertThat(lines).hasSize(1);
+		return lines.getFirst();
 	}
 
 	/** The texts stored in the player's chat memory, oldest first. */
