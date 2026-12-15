@@ -1,16 +1,19 @@
 package fullclanker.alchemist.adapter.in;
 
+import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
 import fullclanker.alchemist.domain.exception.ChatBusyException;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
+import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.in.ForgetChat;
+import fullclanker.alchemist.domain.port.in.RememberChat;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -50,31 +53,37 @@ public class ChatController {
 
 	private final FindUsers users;
 
-	private final ChatMemory memory;
+	private final FindChatHistory findHistory;
+
+	private final RememberChat rememberChat;
+
+	private final ForgetChat forgetChat;
 
 	/** Ids of users with a chat request running. */
 	private final Set<Long> busy = ConcurrentHashMap.newKeySet();
 
-	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUsers users, ChatMemory memory) {
+	public ChatController(ChatClient.Builder builder, GameTools gameTools, FindUsers users, FindChatHistory findHistory,
+			RememberChat rememberChat, ForgetChat forgetChat) {
 		this.chat = builder.build();
 		this.gameTools = gameTools;
 		this.users = users;
-		this.memory = memory;
+		this.findHistory = findHistory;
+		this.rememberChat = rememberChat;
+		this.forgetChat = forgetChat;
 	}
 
 	@PostMapping("/chat")
 	public ChatReply chat(@AuthenticationPrincipal UserDetails user, @Valid @RequestBody ChatRequest request) {
 		Tone tone = Tone.from(request.tone());
 		long userId = users.idOf(user.getUsername());
-		String conversation = String.valueOf(userId);
 		ChatTurn turn = new ChatTurn(user.getUsername());
 		long started = System.nanoTime();
 		boolean ok = false;
 		lock(userId);
 		try {
-			List<Message> history = memory.get(conversation);
+			List<Message> history = toMessages(findHistory.historyOf(user.getUsername()));
 			String reply = ask(history, request.message(), tone, turn);
-			memory.add(conversation, List.of(new UserMessage(request.message()), new AssistantMessage(reply)));
+			rememberChat.remember(user.getUsername(), request.message(), reply);
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
@@ -91,11 +100,21 @@ public class ChatController {
 		long userId = users.idOf(user.getUsername());
 		lock(userId);
 		try {
-			memory.clear(String.valueOf(userId));
+			forgetChat.forget(user.getUsername());
 		} finally {
 			busy.remove(userId);
 		}
 		log.info("Chat memory cleared for {}", user.getUsername());
+	}
+
+	/** The stored entries as Spring AI messages for the model. */
+	private static List<Message> toMessages(List<ChatEntry> entries) {
+		return entries.stream()
+				.map(entry -> switch (entry.role()) {
+					case USER -> (Message) new UserMessage(entry.content());
+					case ASSISTANT -> new AssistantMessage(entry.content());
+				})
+				.toList();
 	}
 
 	/** Marks the user's chat busy, or throws if it already is. */

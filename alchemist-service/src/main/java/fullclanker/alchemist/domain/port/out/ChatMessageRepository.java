@@ -17,8 +17,4 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 	@Query("delete from ChatMessage m where m.user.id = :userId")
 	void deleteAllByUserId(Long userId);
 
-	/** The ids of the users who have stored messages. */
-	@Query("select distinct m.user.id from ChatMessage m")
-	List<Long> findUserIds();
-
 }

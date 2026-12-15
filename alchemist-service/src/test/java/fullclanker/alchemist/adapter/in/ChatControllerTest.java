@@ -1,10 +1,11 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
-import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
@@ -64,10 +64,7 @@ class ChatControllerTest {
 	private ItemGenerator generator;
 
 	@Autowired
-	private ChatMemoryRepository memory;
-
-	@Autowired
-	private FindUsers users;
+	private FindChatHistory findHistory;
 
 	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
 	private int toolCallCap;
@@ -421,7 +418,7 @@ class ChatControllerTest {
 
 	/** The texts stored in the user's chat memory, oldest first. */
 	private List<String> storedTexts(String username) {
-		return memory.findByConversationId(String.valueOf(users.idOf(username))).stream().map(Message::getText).toList();
+		return findHistory.historyOf(username).stream().map(ChatEntry::content).toList();
 	}
 
 	/** The model answers each call with the next message, the last one repeated. */

@@ -1,17 +1,17 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.application.ChatHistoryService;
+import fullclanker.alchemist.domain.model.ChatMessage;
 import fullclanker.alchemist.domain.port.in.FindUsers;
+import fullclanker.alchemist.domain.port.out.ChatMessageRepository;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -47,7 +47,6 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
@@ -80,10 +79,10 @@ class ChatConcurrencyTest {
 	private ItemGenerator generator;
 
 	@MockitoSpyBean
-	private ChatMemory memory;
+	private ChatHistoryService chatHistory;
 
 	@Autowired
-	private ChatMemoryRepository storedMemory;
+	private ChatMessageRepository storedMessages;
 
 	@Autowired
 	private FindUsers users;
@@ -150,7 +149,7 @@ class ChatConcurrencyTest {
 			clearing.countDown();
 			release.await(10, TimeUnit.SECONDS);
 			return invocation.callRealMethod();
-		}).when(memory).clear(anyString());
+		}).when(chatHistory).forget(anyString());
 		CompletableFuture<HttpResponse<String>> clear = deleteAsync(TestPlayer.USERNAME);
 		await(clearing);
 
@@ -197,7 +196,7 @@ class ChatConcurrencyTest {
 	@Test
 	void historyReadFailureReleasesTheLock() throws Exception {
 		doThrow(new DataAccessResourceFailureException("database is locked")).doCallRealMethod()
-				.when(memory).get(anyString());
+				.when(chatHistory).historyOf(anyString());
 		when(chatModel.call(any(Prompt.class))).thenReturn(response("hello"));
 
 		assertThat(post(TestPlayer.USERNAME, "hi").statusCode()).isEqualTo(500);
@@ -238,7 +237,7 @@ class ChatConcurrencyTest {
 	@ExtendWith(OutputCaptureExtension.class)
 	void saveFailureReleasesTheLockAndIsLoggedAsFailed(CapturedOutput output) throws Exception {
 		doThrow(new DataAccessResourceFailureException("database is locked")).doCallRealMethod()
-				.when(memory).add(anyString(), anyList());
+				.when(chatHistory).remember(anyString(), anyString(), anyString());
 		when(chatModel.call(any(Prompt.class))).thenReturn(response("hello"));
 
 		assertThat(post(TestPlayer.USERNAME, "hi").statusCode()).isEqualTo(500);
@@ -251,7 +250,7 @@ class ChatConcurrencyTest {
 	@Test
 	void clearFailureReleasesTheLock() throws Exception {
 		doThrow(new DataAccessResourceFailureException("database is locked")).doCallRealMethod()
-				.when(memory).clear(anyString());
+				.when(chatHistory).forget(anyString());
 		when(chatModel.call(any(Prompt.class))).thenReturn(response("hello"));
 
 		assertThat(delete(TestPlayer.USERNAME).statusCode()).isEqualTo(500);
@@ -281,8 +280,8 @@ class ChatConcurrencyTest {
 	}
 
 	private List<String> storedTexts(String username) {
-		return storedMemory.findByConversationId(String.valueOf(users.idOf(username))).stream()
-				.map(Message::getText).toList();
+		return storedMessages.findByUser_IdOrderByIdAsc(users.idOf(username)).stream()
+				.map(ChatMessage::getContent).toList();
 	}
 
 	private HttpResponse<String> post(String username, String message) throws Exception {
