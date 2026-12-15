@@ -50,6 +50,15 @@ public class ChatController {
 	/** The finish reason Spring AI reports when a reply stops at the output token cap: Gemini's MAX_TOKENS or Anthropic's max_tokens. */
 	private static final String OUTPUT_TOKEN_CAP_REASON = "max_tokens";
 
+	/** Anthropic metadata key on a thinking generation. */
+	private static final String ANTHROPIC_THINKING = "signature";
+
+	/** Anthropic metadata key on a redacted thinking generation. */
+	private static final String ANTHROPIC_REDACTED_THINKING = "data";
+
+	/** Gemini metadata flag on a thought generation. */
+	private static final String GEMINI_THOUGHT = "isThought";
+
 	private final ChatClient chat;
 
 	private final GameTools gameTools;
@@ -168,8 +177,8 @@ public class ChatController {
 	/** Whether the generation is the model's thinking, not its reply. */
 	private static boolean isThinking(Generation generation) {
 		Map<String, Object> metadata = generation.getOutput().getMetadata();
-		return metadata.containsKey("signature") || metadata.containsKey("data")
-				|| Boolean.TRUE.equals(metadata.get("isThought"));
+		return metadata.containsKey(ANTHROPIC_THINKING) || metadata.containsKey(ANTHROPIC_REDACTED_THINKING)
+				|| Boolean.TRUE.equals(metadata.get(GEMINI_THOUGHT));
 	}
 
 }
