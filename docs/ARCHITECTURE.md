@@ -2,7 +2,7 @@
 
 Microservices, why: [ADR-0010](adr/0010-microservices.md). `alchemist-service` is hexagonal (ports & adapters), why: [ADR-0004](adr/0004-hexagonal-architecture.md).
 
-> Target design: services and classes for later phases ([PLAN.md](PLAN.md)) are listed here before they exist.
+> Target design: services, ports and flows for later phases ([PLAN.md](PLAN.md)) are listed here before they exist.
 
 ## Services
 
@@ -46,47 +46,35 @@ alchemist-service/            hexagonal
 ├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/alchemist/
     ├── domain/
-    │   ├── model/            Item, Tag, Recipe, User, ChatMessage (JPA entities), ChatRole (enum: user or assistant),
-    │   │                     ChatTurn (one chat message's tool state, not stored)
-    │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest, ChatReply, ChatEntry (records), Password, MaxCodePoints (constraints),
-    │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
-    │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
-    │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException,
-    │   │                     ChatBusyException, ChatToolFailedException
+    │   ├── model/            JPA entities and their enums, plus ChatTurn (a chat message's tool state, not stored)
+    │   ├── dto/              records passed through the API and the ports, validation constraints, enums like Scope and Tone
+    │   ├── exception/        domain exceptions
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUserId,
-    │       │                 FindChatHistory, RememberChat, ForgetChat, SendChatMessage
-    │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
-    │                         ChatMessageRepository, ItemGenerator, ItemSearch, IconProvider, ChatAssistant
-    ├── application/          CombineService, ItemService, RecipeService, UserService, ChatHistoryService,
-    │                         ChatService
+    │       ├── in/           one interface per use case the adapters call
+    │       └── out/          Spring Data repositories and interfaces to outside services
+    ├── application/          services implementing port.in
     ├── adapter/
-    │   ├── in/               ItemController, RecipeController, CombineController, AuthController,
-    │   │                     ChatController, GameTools (chat)
-    │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider, ChatClientAssistant
-    ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
-    │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig,
-    │                         ChatToolConfig
+    │   ├── in/               REST controllers, their exception handler, GameTools (the chat model's tools)
+    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Chroma, Iconify)
+    ├── config/               wiring, security, seeders, SQLite dialect, AI provider checks
     └── AlchemistApplication
-ai-service/
+ai-service/                   plain folders
 ├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/ai/
-    ├── controller/           GenerateController, GenerateExceptionHandler
-    ├── service/              ChatClientItemGenerator
-    ├── dto/                  GenerateRequest, GeneratedItem
-    ├── exception/            ItemGenerationException
-    ├── config/               AiProviderCheck, GeminiClientConfig
+    ├── controller/           POST /generate and its exception handler
+    ├── service/              item generation through ChatClient
+    ├── dto/, exception/      request and response records, the generation failure
+    ├── config/               AI provider check and client settings
     └── AiApplication
-mcp-server/
+mcp-server/                   planned
 └── src/main/java/fullclanker/mcp/
-    ├── tool/                 AlchemistTools (list_items, combine, get_recipe, search_items)
-    ├── dto/                  ItemDto, RecipeDto, CombineResult (copies of alchemist's JSON)
+    ├── tool/                 MCP tools that call alchemist-service's REST API
+    ├── dto/                  copies of alchemist's JSON
     ├── config/               tool registration, RestClient to alchemist-service
     └── McpApplication
 ```
 
-`src/test/java` mirrors `src/main/java` in every module. Planned names; classes are added as the features get built.
+`src/test/java` mirrors `src/main/java` in every module. The tree says what goes where; the class names are in the code.
 
 ## alchemist-service layers
 
