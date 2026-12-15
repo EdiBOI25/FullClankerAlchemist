@@ -14,7 +14,7 @@
   - Only user messages and final replies are stored, never tool calls or results.
   - A failed message stores nothing: the controller calls `remember` only after a successful reply.
   - Stored text is stripped and cut to 4000 code points; the user still gets the whole reply.
-  - `DELETE /chat` clears the caller's conversation and answers 204.
+  - `DELETE /chat` clears the caller's conversation and answers 204, or 409 while one of the caller's chat requests runs ([ADR-0014](0014-chat.md)'s lock).
 - Saving deletes the user's oldest rows so that at most 18 remain, then inserts the message and the reply, in one transaction; if the insert fails, nothing changes. Only the oldest rows are deleted, so saving never reuses a row id. Reading the history runs outside a transaction ([ADR-0012](0012-sqlite-immediate-transactions.md)).
 
 ## Consequences
