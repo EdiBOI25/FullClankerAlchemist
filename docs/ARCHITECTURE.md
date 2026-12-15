@@ -46,23 +46,25 @@ alchemist-service/            hexagonal
 ├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/alchemist/
     ├── domain/
-    │   ├── model/            Item, Tag, Recipe, User (JPA entities)
+    │   ├── model/            Item, Tag, Recipe, User, ChatMessage (JPA entities), ChatRole (enum: user or assistant)
     │   ├── dto/              ItemDto, RecipeDto, CombineRequest, CombineResult, GeneratedItem,
-    │   │                     Credentials, UserDto, ChatRequest, ChatReply (records), Password, MaxCodePoints (constraints),
+    │   │                     Credentials, UserDto, ChatRequest, ChatReply, ChatEntry (records), Password, MaxCodePoints (constraints),
     │   │                     Scope (enum: mine or all), Tone (enum: friendly, serious or wizard)
     │   ├── exception/        ItemGenerationException, ItemNotFoundException, RecipeNotFoundException,
-    │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException
+    │   │                     AiServiceUnavailableException, UsernameTakenException, ChatFailedException,
+    │   │                     ChatBusyException
     │   └── port/
-    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser
+    │       ├── in/           CombineItems, FindItems, FindRecipes, DeleteRecipe, CreateUser, FindUserId,
+    │       │                 FindChatHistory, RememberChat, ForgetChat
     │       └── out/          ItemRepository, TagRepository, RecipeRepository, UserRepository,
-    │                         ItemGenerator, ItemSearch, IconProvider
-    ├── application/          CombineService, ItemService, RecipeService, UserService
+    │                         ChatMessageRepository, ItemGenerator, ItemSearch, IconProvider
+    ├── application/          CombineService, ItemService, RecipeService, UserService, ChatHistoryService
     ├── adapter/
     │   ├── in/               ItemController, RecipeController, CombineController, AuthController,
     │   │                     ChatController, GameTools (chat)
     │   └── out/              HttpItemGenerator, ChromaItemSearch, IconifyIconProvider
     ├── config/               SecurityConfig, SqliteDialect, BaseItemSeeder, AdminSeeder,
-    │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig
+    │                         AiProviderCheck, GeminiClientConfig, AiServiceClientConfig,
     │                         ChatToolConfig
     └── AlchemistApplication
 ai-service/
@@ -104,8 +106,9 @@ mcp-server/
 | `FindItems` | in | `ItemService` |
 | `FindRecipes` | in | `RecipeService` |
 | `DeleteRecipe` | in | `RecipeService` |
-| `CreateUser` | in | `UserService` |
-| `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository` | out | Spring Data (generated) |
+| `CreateUser`, `FindUserId` | in | `UserService` |
+| `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
+| `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
 | `ItemSearch` | out | `ChromaItemSearch` |
 | `IconProvider` | out | `IconifyIconProvider` |
@@ -122,6 +125,7 @@ SQLite file owned by `alchemist-service`, see [ADR-0001](adr/0001-sqlite-databas
 | `recipe` | id, item_a_id → item, item_b_id → item, result_id → item, discovered_by → user |
 | `user` | id, username (unique, case-insensitive), password (bcrypt), role |
 | `user_item` | user_id → user, item_id → item |
+| `chat_message` | id, user_id → user, role (`USER` or `ASSISTANT`), content (1–4000 characters) |
 
 - Only the 4 base items are seeded (fire, water, earth, air); every new user gets them. Every other item is created when first discovered.
 - Items, tags and recipes are shared; `user_item` is each user's collection ([ADR-0011](adr/0011-accounts-and-per-user-collections.md)).
@@ -158,7 +162,8 @@ Users arrive in the accounts phase (until then the collection is every item), st
 
 ## Chat and MCP
 
-- `POST /chat {message, tone}` → `ChatController` (adapter.in): one `ChatClient` call with `GameTools` (which call `port.in`) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Memory per user comes with #81. Details: [ADR-0014](adr/0014-chat.md).
+- `POST /chat {message, tone}` → `ChatController` (adapter.in): one `ChatClient` call with `GameTools` (which call `port.in`) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone goes into the system prompt; replies are capped at 500 tokens; a model failure → 502. Details: [ADR-0014](adr/0014-chat.md).
+- Memory: each user's last 20 messages live in `chat_message`. `ChatController` reaches them through `FindChatHistory`, `RememberChat` and `ForgetChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages; one chat request per user runs at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
 - `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
 
 ## Prompts

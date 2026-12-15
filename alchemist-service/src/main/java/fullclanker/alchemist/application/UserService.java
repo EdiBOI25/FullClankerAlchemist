@@ -7,6 +7,7 @@ import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Role;
 import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.in.CreateUser;
+import fullclanker.alchemist.domain.port.in.FindUserId;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
@@ -17,7 +18,7 @@ import org.springframework.validation.annotation.Validated;
 
 @Service
 @Validated
-public class UserService implements CreateUser {
+public class UserService implements CreateUser, FindUserId {
 
 	private final UserRepository users;
 	private final ItemRepository items;
@@ -48,6 +49,13 @@ public class UserService implements CreateUser {
 			return user;
 		});
 		return new UserDto(saved.getUsername(), saved.getRole());
+	}
+
+	@Override
+	public long idOf(String username) {
+		return users.findByUsernameIgnoreCase(username)
+				.orElseThrow(() -> new IllegalStateException("No user named " + username))
+				.getId();
 	}
 
 }

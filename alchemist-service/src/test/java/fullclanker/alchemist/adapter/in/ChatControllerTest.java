@@ -1,9 +1,11 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +15,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -26,6 +30,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -33,8 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
@@ -56,6 +63,9 @@ class ChatControllerTest {
 
 	@MockitoBean
 	private ItemGenerator generator;
+
+	@Autowired
+	private FindChatHistory findHistory;
 
 	@Value("${spring.ai.tools.limits.max-total-tool-calls}")
 	private int toolCallCap;
@@ -205,6 +215,40 @@ class ChatControllerTest {
 	}
 
 	@Test
+	void replyAfterAThinkingBlockIsReturnedAndRemembered() {
+		AssistantMessage thinking = AssistantMessage.builder().content("").properties(Map.of("signature", "sig-1")).build();
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
+
+		assertThat(chat("{\"message\":\"hi\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"signature, sig-1", "data, redacted-1", "isThought, true"})
+	void thinkingWithTextIsNeitherReturnedNorRemembered(String marker, String value) {
+		Object markerValue = marker.equals("isThought") ? Boolean.TRUE : value;
+		AssistantMessage thinking = AssistantMessage.builder().content("Let me think about fire...")
+				.properties(Map.of(marker, markerValue)).build();
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
+
+		assertThat(chat("{\"message\":\"hi\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
+	}
+
+	@Test
+	void replySplitAcrossGenerationsIsReturnedWhole() {
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(text("Fire and water ")), new Generation(text("make steam.")))));
+
+		assertThat(chat("{\"message\":\"what makes steam?\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Fire and water make steam.");
+	}
+
+	@Test
 	void emptyModelReplyReturnsBadGatewayProblem() {
 		replies(text(""));
 
@@ -269,6 +313,141 @@ class ChatControllerTest {
 	}
 
 	@Test
+	void secondMessageSendsTheFirstExchangeBeforeTheNewMessage() {
+		replies(text("Try fire + water."), text("Steam can make clouds."));
+		assertThat(chat("{\"message\":\"  what can I make with fire?  \"}")).hasStatusOk();
+
+		assertThat(chat("{\"message\":\"and with steam?\"}")).hasStatusOk();
+
+		assertThat(sentAfterTheSystemPrompt())
+				.extracting(Message::getMessageType, Message::getText)
+				.containsExactly(
+						tuple(MessageType.USER, "what can I make with fire?"),
+						tuple(MessageType.ASSISTANT, "Try fire + water."),
+						tuple(MessageType.USER, "and with steam?"));
+	}
+
+	@Test
+	void past20MessagesOnlyTheLast20AreStoredAndSent() {
+		replies(text("ok"));
+		for (int i = 1; i <= 12; i++) {
+			assertThat(chat("{\"message\":\"m" + i + "\"}")).hasStatusOk();
+		}
+
+		List<String> sentBefore12 = List.of("m2", "ok", "m3", "ok", "m4", "ok", "m5", "ok", "m6", "ok",
+				"m7", "ok", "m8", "ok", "m9", "ok", "m10", "ok", "m11", "ok", "m12");
+		assertThat(sentAfterTheSystemPrompt()).extracting(Message::getText).isEqualTo(sentBefore12);
+		assertThat(storedTexts(TestPlayer.USERNAME)).isEqualTo(List.of("m3", "ok", "m4", "ok", "m5", "ok",
+				"m6", "ok", "m7", "ok", "m8", "ok", "m9", "ok", "m10", "ok", "m11", "ok", "m12", "ok"));
+	}
+
+	@Test
+	void anotherUsersMessagesCarryOnlyTheirOwnConversation() {
+		replies(text("to player"), text("to other"), text("again to other"));
+		assertThat(chat("{\"message\":\"player asks\"}")).hasStatusOk();
+		assertThat(chatAs(TestPlayer.OTHER_USERNAME, "{\"message\":\"other asks\"}")).hasStatusOk();
+
+		assertThat(chatAs(TestPlayer.OTHER_USERNAME, "{\"message\":\"other asks again\"}")).hasStatusOk();
+
+		assertThat(sentAfterTheSystemPrompt()).extracting(Message::getText)
+				.containsExactly("other asks", "to other", "other asks again");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("player asks", "to player");
+	}
+
+	@Test
+	void messageWithAToolCallStoresOnlyTheMessageAndTheFinalReply() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("You made Steam!"));
+		assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk();
+
+		assertThat(chat("{\"message\":\"thanks\"}")).hasStatusOk();
+
+		assertThat(sentAfterTheSystemPrompt())
+				.extracting(Message::getMessageType, Message::getText)
+				.containsExactly(tuple(MessageType.USER, "combine fire and water"),
+						tuple(MessageType.ASSISTANT, "You made Steam!"),
+						tuple(MessageType.USER, "thanks"));
+	}
+
+	/** reason: guard on Spring AI's tool loop and future streaming code. */
+	@Test
+	void toolStepTextIsNeitherReturnedNorRemembered() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		AssistantMessage toolStep = AssistantMessage.builder().content("Let me combine those.")
+				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", "combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
+				.build();
+		replies(toolStep, text("You made Steam!"));
+
+		assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("You made Steam!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("combine fire and water", "You made Steam!");
+	}
+
+	@Test
+	void failedMessagesAddNothingToTheConversation() {
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(response(text("first reply")))
+				.thenThrow(new RuntimeException("Failed to generate content"))
+				.thenReturn(response(text("")))
+				.thenReturn(response(text("next reply")));
+		assertThat(chat("{\"message\":\"first\"}")).hasStatusOk();
+		assertThat(chat("{\"message\":\"model fails\"}")).hasStatus(502);
+		assertThat(chat("{\"message\":\"model says nothing\"}")).hasStatus(502);
+
+		assertThat(chat("{\"message\":\"next\"}")).hasStatusOk();
+
+		assertThat(sentAfterTheSystemPrompt()).extracting(Message::getText)
+				.containsExactly("first", "first reply", "next");
+	}
+
+	@Test
+	void replyOver4000CharactersComesBackWholeAndIsStoredCut() {
+		replies(text("a".repeat(4001)));
+
+		assertThat(chat("{\"message\":\"say a lot\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("a".repeat(4001));
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("say a lot", "a".repeat(4000));
+	}
+
+	@Test
+	void clearingTheChatAnswersNoContentAndTheNextMessageHasNoHistory() {
+		replies(text("Try fire + water."), text("Hello again!"));
+		assertThat(chat("{\"message\":\"what can I make with fire?\"}")).hasStatusOk();
+
+		assertThat(clearChat()).hasStatus(204).body().isEmpty();
+
+		assertThat(chat("{\"message\":\"hi\"}")).hasStatusOk();
+		assertThat(sentAfterTheSystemPrompt()).extracting(Message::getText).containsExactly("hi");
+	}
+
+	@Test
+	void clearingAnEmptyChatAnswersNoContent() {
+		assertThat(clearChat()).hasStatus(204).body().isEmpty();
+	}
+
+	@Test
+	void clearingTheChatLeavesOtherUsersConversations() {
+		replies(text("to player"), text("to other"));
+		assertThat(chat("{\"message\":\"player asks\"}")).hasStatusOk();
+		assertThat(chatAs(TestPlayer.OTHER_USERNAME, "{\"message\":\"other asks\"}")).hasStatusOk();
+
+		assertThat(clearChat().header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(TestPlayer.OTHER_USERNAME)))
+				.hasStatus(204);
+
+		assertThat(storedTexts(TestPlayer.OTHER_USERNAME)).isEmpty();
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("player asks", "to player");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void clearingTheChatIsLogged(CapturedOutput output) {
+		assertThat(clearChat()).hasStatus(204);
+
+		assertThat(output.getOut().lines().filter(line -> line.contains("Chat memory cleared for player")))
+				.singleElement().asString().contains(" INFO ");
+	}
+
+	@Test
 	void replyTextIsLeftOutOfToString() {
 		assertThat(new ChatReply("Fire meets water: you made Steam!", List.of()).toString())
 				.doesNotContain("Fire meets water");
@@ -276,6 +455,19 @@ class ChatControllerTest {
 
 	private MockMvcTester.MockMvcRequestBuilder chat(String body) {
 		return mvc.post().uri("/chat").contentType(MediaType.APPLICATION_JSON).content(body);
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder clearChat() {
+		return mvc.delete().uri("/chat");
+	}
+
+	private MockMvcTester.MockMvcRequestBuilder chatAs(String username, String body) {
+		return chat(body).header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(username));
+	}
+
+	/** The texts stored in the user's chat memory, oldest first. */
+	private List<String> storedTexts(String username) {
+		return findHistory.historyOf(username).stream().map(ChatEntry::content).toList();
 	}
 
 	/** The model answers each call with the next message, the last one repeated. */
@@ -289,6 +481,20 @@ class ChatControllerTest {
 		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
 		verify(chatModel, atLeastOnce()).call(prompts.capture());
 		return prompts.getAllValues().getFirst();
+	}
+
+	/** The last prompt sent to the model. */
+	private Prompt lastPrompt() {
+		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+		verify(chatModel, atLeastOnce()).call(prompts.capture());
+		return prompts.getAllValues().getLast();
+	}
+
+	/** The messages of the last prompt after its system prompt. */
+	private List<Message> sentAfterTheSystemPrompt() {
+		List<Message> sent = lastPrompt().getInstructions();
+		assertThat(sent.getFirst().getMessageType()).isEqualTo(MessageType.SYSTEM);
+		return sent.subList(1, sent.size());
 	}
 
 	private static ChatResponse response(AssistantMessage message) {

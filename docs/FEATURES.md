@@ -13,7 +13,7 @@
 - [x] A merge says whether the item is new for the user and whether it is a first discovery (new for everyone)
 - [x] Each item has one or more tags and an emoji; an Iconify icon is optional
 - [ ] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
-- [ ] Chat remembers the conversation and answers in a chosen tone or role
+- [x] Chat remembers the conversation and answers in a chosen tone or role
 - [x] Admin can delete a bad recipe
 
 # Non-functional features
@@ -38,7 +38,7 @@ From the teacher, see [teacher-requirements.txt](teacher-requirements.txt):
 
 - [x] **Mark 5:** Spring AI with at least one AI service; microservices architecture ([ADR-0010](adr/0010-microservices.md))
 - [x] **Mark 6:** validation of at least 10 fields (we validate every input), at least 10 unit tests with at least one mocked dependency, Docker with a `compose.yaml` running several containers
-- [ ] **Mark 7:** context-aware, parameterized AI: chat remembers previous messages and answers in a chosen tone or role
+- [x] **Mark 7:** context-aware, parameterized AI: chat remembers previous messages and answers in a chosen tone or role
 - [ ] **Mark 8:** RAG pipeline with Spring AI and Chroma
 - [x] **Mark 9:** Spring Security: sign up, login, logout, roles ([ADR-0011](adr/0011-accounts-and-per-user-collections.md))
 - [ ] **Mark 10:** MCP server
