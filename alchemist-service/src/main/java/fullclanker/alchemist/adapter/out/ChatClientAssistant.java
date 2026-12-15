@@ -63,7 +63,7 @@ public class ChatClientAssistant implements ChatAssistant {
 					.messages(messages)
 					.user(message)
 					.toolCallbacks(tools)
-					.toolContext(turn.toolContext())
+					.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn))
 					.call()
 					.chatResponse();
 		} catch (ToolExecutionException exception) {

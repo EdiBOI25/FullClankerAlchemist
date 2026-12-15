@@ -4,13 +4,9 @@ import fullclanker.alchemist.domain.dto.CombineResult;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
-/**
- * The tool state of one chat message: whose collection the tools act on and how many calls were made.
- * One is created per message and {@link #toolContext()} goes to the chat client; the model never sees it.
- */
+/** The tool state of one chat message: whose collection the tools act on and how many calls were made. */
 public final class ChatTurn {
 
 	public static final String CONTEXT_KEY = "chatTurn";
@@ -56,11 +52,6 @@ public final class ChatTurn {
 	/** The results of this message's successful combines, in order; empty when none succeeded. */
 	public synchronized List<CombineResult> combined() {
 		return List.copyOf(combined);
-	}
-
-	/** The tool context to give the chat client for this message. */
-	public Map<String, Object> toolContext() {
-		return Map.of(CONTEXT_KEY, this);
 	}
 
 	/** Counts a call, or returns false when the message has no calls left. */
