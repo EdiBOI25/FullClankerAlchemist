@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -211,6 +212,40 @@ class ChatControllerTest {
 		body.extractingPath("$.combined[0].item.name").isEqualTo("Steam");
 		body.extractingPath("$.combined[0].newForUser").isEqualTo(true);
 		verify(chatModel, times(2)).call(any(Prompt.class));
+	}
+
+	@Test
+	void replyAfterAThinkingBlockIsReturnedAndRemembered() {
+		AssistantMessage thinking = AssistantMessage.builder().content("").properties(Map.of("signature", "sig-1")).build();
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
+
+		assertThat(chat("{\"message\":\"hi\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"signature, sig-1", "data, redacted-1", "isThought, true"})
+	void thinkingWithTextIsNeitherReturnedNorRemembered(String marker, String value) {
+		Object markerValue = marker.equals("isThought") ? Boolean.TRUE : value;
+		AssistantMessage thinking = AssistantMessage.builder().content("Let me think about fire...")
+				.properties(Map.of(marker, markerValue)).build();
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
+
+		assertThat(chat("{\"message\":\"hi\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
+	}
+
+	@Test
+	void replySplitAcrossGenerationsIsReturnedWhole() {
+		when(chatModel.call(any(Prompt.class)))
+				.thenReturn(new ChatResponse(List.of(new Generation(text("Fire and water ")), new Generation(text("make steam.")))));
+
+		assertThat(chat("{\"message\":\"what makes steam?\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Fire and water make steam.");
 	}
 
 	@Test

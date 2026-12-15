@@ -34,8 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @RestController
 public class ChatController {
@@ -144,19 +147,29 @@ public class ChatController {
 		} catch (RuntimeException exception) {
 			throw new ChatFailedException("Chat model failed, try again later", turn.combined(), exception);
 		}
-		Generation result = response == null ? null : response.getResult();
-		String finishReason = result == null ? null : result.getMetadata().getFinishReason();
-		if (ToolCallLimitExceededException.FINISH_REASON.equals(finishReason)) {
+		List<Generation> generations = response == null ? List.of() : response.getResults();
+		List<String> finishReasons = generations.stream().map(generation -> generation.getMetadata().getFinishReason()).toList();
+		if (finishReasons.contains(ToolCallLimitExceededException.FINISH_REASON)) {
 			throw new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined());
 		}
-		if (OUTPUT_TOKEN_CAP_REASON.equalsIgnoreCase(finishReason)) {
-			log.warn("Chat reply hit the output token cap (finishReason={})", finishReason);
-		}
-		String reply = result == null ? null : result.getOutput().getText();
-		if (reply == null || reply.isBlank()) {
+		finishReasons.stream().filter(OUTPUT_TOKEN_CAP_REASON::equalsIgnoreCase).findFirst()
+				.ifPresent(reason -> log.warn("Chat reply hit the output token cap (finishReason={})", reason));
+		String reply = generations.stream()
+				.filter(generation -> !isThinking(generation))
+				.map(generation -> generation.getOutput().getText())
+				.filter(Objects::nonNull)
+				.collect(Collectors.joining());
+		if (reply.isBlank()) {
 			throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
 		}
 		return reply;
+	}
+
+	/** Whether the generation is the model's thinking, not its reply. */
+	private static boolean isThinking(Generation generation) {
+		Map<String, Object> metadata = generation.getOutput().getMetadata();
+		return metadata.containsKey("signature") || metadata.containsKey("data")
+				|| Boolean.TRUE.equals(metadata.get("isThought"));
 	}
 
 }
