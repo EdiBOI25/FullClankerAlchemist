@@ -369,6 +369,20 @@ class ChatControllerTest {
 						tuple(MessageType.USER, "thanks"));
 	}
 
+	/** reason: guard on Spring AI's tool loop and future streaming code. */
+	@Test
+	void toolStepTextIsNeitherReturnedNorRemembered() {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		AssistantMessage toolStep = AssistantMessage.builder().content("Let me combine those.")
+				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", "combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
+				.build();
+		replies(toolStep, text("You made Steam!"));
+
+		assertThat(chat("{\"message\":\"combine fire and water\"}"))
+				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("You made Steam!");
+		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("combine fire and water", "You made Steam!");
+	}
+
 	@Test
 	void failedMessagesAddNothingToTheConversation() {
 		when(chatModel.call(any(Prompt.class)))
