@@ -53,7 +53,6 @@ public class ChatClientAssistant implements ChatAssistant {
 		this.tools = List.copyOf(tools);
 	}
 
-	/** A reply cut off by the output token cap is still returned. */
 	@Override
 	public String reply(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
 		List<Message> messages = toMessages(history);
