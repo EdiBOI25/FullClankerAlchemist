@@ -6,6 +6,7 @@ import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
 import fullclanker.alchemist.domain.exception.ChatBusyException;
 import fullclanker.alchemist.domain.exception.ChatFailedException;
+import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.in.FindUserId;
 import fullclanker.alchemist.domain.port.in.ForgetChat;

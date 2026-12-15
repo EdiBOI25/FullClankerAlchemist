@@ -8,6 +8,7 @@ import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;

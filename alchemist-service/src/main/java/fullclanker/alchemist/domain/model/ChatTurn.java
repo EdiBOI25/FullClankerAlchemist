@@ -1,4 +1,4 @@
-package fullclanker.alchemist.adapter.in;
+package fullclanker.alchemist.domain.model;
 
 import fullclanker.alchemist.domain.dto.CombineResult;
 
@@ -9,16 +9,16 @@ import java.util.Objects;
 
 /**
  * The tool state of one chat message: whose collection the tools act on and how many calls were made.
- * The chat endpoint creates one per message and passes {@link #toolContext()} to the chat client; the model never sees it.
+ * One is created per message and {@link #toolContext()} goes to the chat client; the model never sees it.
  */
 public final class ChatTurn {
 
-	static final String CONTEXT_KEY = "chatTurn";
+	public static final String CONTEXT_KEY = "chatTurn";
 
 	/** {@code spring.ai.tools.limits.max-total-tool-calls} must stay above it, or Spring AI stops a message before this limit can answer the model. */
-	static final int MAX_TOOL_CALLS = 5;
+	public static final int MAX_TOOL_CALLS = 5;
 
-	static final int MAX_COMBINES = 1;
+	public static final int MAX_COMBINES = 1;
 
 	private final String username;
 
@@ -64,7 +64,7 @@ public final class ChatTurn {
 	}
 
 	/** Counts a call, or returns false when the message has no calls left. */
-	synchronized boolean tryCountToolCall() {
+	public synchronized boolean tryCountToolCall() {
 		if (toolCalls >= MAX_TOOL_CALLS) {
 			return false;
 		}
@@ -72,12 +72,12 @@ public final class ChatTurn {
 		return true;
 	}
 
-	synchronized void countRefusedToolCall() {
+	public synchronized void countRefusedToolCall() {
 		refusedToolCalls++;
 	}
 
 	/** Takes one of the message's combines, or returns false when none are left. */
-	synchronized boolean tryCountCombine() {
+	public synchronized boolean tryCountCombine() {
 		if (combines >= MAX_COMBINES) {
 			return false;
 		}
@@ -85,7 +85,7 @@ public final class ChatTurn {
 		return true;
 	}
 
-	synchronized void addCombined(CombineResult result) {
+	public synchronized void addCombined(CombineResult result) {
 		combined.add(result);
 	}
 
