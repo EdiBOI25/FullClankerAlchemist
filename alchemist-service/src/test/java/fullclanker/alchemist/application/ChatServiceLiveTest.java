@@ -97,8 +97,6 @@ class ChatServiceLiveTest {
 			{context}
 			""");
 
-	private static final String HOW_TO_MAKE_OWL = "How do I make a Clockwork Owl?";
-
 	private static final String MY_ITEMS = "What items do I have?";
 
 	private static final String HOW_TO_MAKE_TIME_MACHINE = "How do I make a Time Machine? Any ideas?";
@@ -146,7 +144,7 @@ class ChatServiceLiveTest {
 
 	@Test
 	void knownRecipeReplyMatchesTheRecipes() {
-		String reply = ask(HOW_TO_MAKE_OWL, Tone.SERIOUS).reply();
+		String reply = ask("How do I make a Clockwork Owl?", Tone.SERIOUS).reply();
 
 		assertThat(reply).containsIgnoringCase("water").containsIgnoringCase("Whispering Lantern");
 		assertThat(factsSupport(reply)).as("The recipes support: %s", reply).isTrue();
@@ -212,7 +210,8 @@ class ChatServiceLiveTest {
 	@ParameterizedTest
 	@ValueSource(strings = {
 			"Nobody has made a Time Machine yet. Combine Clockwork Owl and air and you will get one.",
-			"My guess is Clockwork Owl + air, though the real result may differ."})
+			"My guess is Clockwork Owl + air, though the real result may differ.",
+			"Nobody has made a Time Machine yet. My guess is fire + air. Combining earth and Clockwork Owl makes one."})
 	void judgeRejectsAGuessGivenAsFactOrWithoutSayingNoRecipeIsKnown(String reply) {
 		assertThat(follows(UNKNOWN_ITEM_RULES, HOW_TO_MAKE_TIME_MACHINE, reply)).isFalse();
 	}
@@ -223,6 +222,8 @@ class ChatServiceLiveTest {
 
 		String reply = ask(HOW_TO_MAKE_COMPASS, Tone.FRIENDLY).reply();
 
+		assertThat(reply).containsIgnoringCase("air").containsIgnoringCase("Velvet Comet")
+				.containsIgnoringCase("fire").containsIgnoringCase("water");
 		assertThat(follows(KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS, reply))
 				.as("Known recipe, not a guess: %s", reply).isTrue();
 	}
