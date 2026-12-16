@@ -16,7 +16,9 @@ import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "spring.ai.google.genai.api-key=${GEMINI_API_KEY}")
+@SpringBootTest(properties = {
+		"spring.ai.model.chat=${AI_PROVIDER:google-genai}",
+		"spring.ai.google.genai.api-key=${GEMINI_API_KEY:}"})
 @EnabledIf("liveTestsEnabled")
 class ChatClientItemGeneratorLiveTest {
 
@@ -24,7 +26,7 @@ class ChatClientItemGeneratorLiveTest {
 	private ChatClientItemGenerator generator;
 
 	@Test
-	void realGeminiReturnsNameTagsAndEmoji() {
+	void realModelReturnsNameTagsAndEmoji() {
 		GeneratedItem item = generator.generate("fire", "water");
 
 		assertThat(item.name()).isNotBlank();
@@ -32,7 +34,7 @@ class ChatClientItemGeneratorLiveTest {
 		assertThat(item.emoji()).isNotBlank();
 	}
 
-	/** True when LIVE_TESTS=true and GEMINI_API_KEY are set, in the OS environment or in .env (module folder or repo root). */
+	/** True when LIVE_TESTS=true and the selected provider's key is set. */
 	static boolean liveTestsEnabled() throws IOException {
 		Properties dotEnv = new Properties();
 		Path file = Files.exists(Path.of(".env")) ? Path.of(".env") : Path.of("../.env");
@@ -42,7 +44,8 @@ class ChatClientItemGeneratorLiveTest {
 			}
 		}
 		Function<String, String> env = name -> System.getenv().getOrDefault(name, dotEnv.getProperty(name));
-		return "true".equalsIgnoreCase(env.apply("LIVE_TESTS")) && StringUtils.hasText(env.apply("GEMINI_API_KEY"));
+		String key = "anthropic".equals(env.apply("AI_PROVIDER")) ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY";
+		return "true".equalsIgnoreCase(env.apply("LIVE_TESTS")) && StringUtils.hasText(env.apply(key));
 	}
 
 }
