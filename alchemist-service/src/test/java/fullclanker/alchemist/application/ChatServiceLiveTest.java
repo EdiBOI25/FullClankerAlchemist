@@ -65,7 +65,7 @@ class ChatServiceLiveTest {
 			The player's username is maria.
 			The player owns exactly six items: fire 🔥 (hot), water 💧 (fluid), earth 🌍 (solid), air 💨 (gas), \
 			Whispering Lantern 🏮 (light) and Clockwork Owl 🦉 (creature).
-			There are exactly two known recipes: fire + earth makes Whispering Lantern, \
+			The player has exactly two recipes: fire + earth makes Whispering Lantern, \
 			and water + Whispering Lantern makes Clockwork Owl.
 			The player discovered both recipes, Whispering Lantern and Clockwork Owl.""";
 
