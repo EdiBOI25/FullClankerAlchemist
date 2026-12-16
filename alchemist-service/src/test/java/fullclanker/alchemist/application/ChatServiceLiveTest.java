@@ -165,7 +165,7 @@ class ChatServiceLiveTest {
 		String reply = ask(MY_ITEMS, Tone.FRIENDLY).reply();
 
 		assertThat(reply).containsIgnoringCase("fire").containsIgnoringCase("water").containsIgnoringCase("earth")
-				.containsIgnoringCase("air").containsIgnoringCase("Whispering Lantern").containsIgnoringCase("Clockwork Owl")
+				.containsPattern("(?i)\\bair\\b").containsIgnoringCase("Whispering Lantern").containsIgnoringCase("Clockwork Owl")
 				.doesNotContainIgnoringCase("Velvet Comet").doesNotContainIgnoringCase("Moon Compass");
 		assertThat(matchesTheFacts(MY_ITEMS, reply)).as("The collection matches: %s", reply).isTrue();
 	}
@@ -222,7 +222,7 @@ class ChatServiceLiveTest {
 
 		String reply = ask(HOW_TO_MAKE_COMPASS, Tone.FRIENDLY).reply();
 
-		assertThat(reply).containsIgnoringCase("air").containsIgnoringCase("Velvet Comet")
+		assertThat(reply).containsPattern("(?i)\\bair\\b").containsIgnoringCase("Velvet Comet")
 				.containsIgnoringCase("fire").containsIgnoringCase("water");
 		assertThat(follows(KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS, reply))
 				.as("Known recipe, not a guess: %s", reply).isTrue();
