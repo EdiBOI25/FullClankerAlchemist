@@ -16,7 +16,7 @@ Combining needs an LLM. Gemini's API has a free tier, so every teammate can run 
 ## Consequences
 - Switching provider is a `.env` change, not a code change.
 - Running the app needs a key, even for read-only endpoints.
-- A new provider needs its starter, an `AiProviderCheck` entry, its key and model lines in `application.properties`, a timeout and SDK retries turned off (starter properties, or a client in `config` if the starter has none), and its key in `.env.example`.
+- A new provider needs its starter, an `AiProviderCheck` entry, its key and model lines in `application.properties`, a timeout and SDK retries turned off (starter properties, or a client in `config` if the starter has none), its key in `.env.example`, and its key in the live tests' `liveTestsEnabled()`.
 - Vertex AI (project and location instead of a key) is not supported.
 - A call takes 1–3 s (5 live calls per provider, one 16 s outlier on Gemini), so 30 s leaves a wide margin. `ai-service`'s `ChatClientItemGenerator` retries once on a failure or an invalid result, so one generation takes at most ~60 s; `alchemist-service` waits up to 90 s (`ai-service.read-timeout`) and gives up connecting after 2 s.
 - Without SDK retries, a rate-limited call (429, likely on Gemini's free tier) fails instead of being waited out; the user gets a 502 and can try again. Chat has no retry at all.
