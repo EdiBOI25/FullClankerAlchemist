@@ -13,11 +13,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.messages.part.OpaquePayload;
+import org.springframework.ai.chat.messages.part.ReasoningPart;
+import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -221,29 +225,21 @@ class ChatControllerTest {
 		verify(chatModel, times(2)).call(any(Prompt.class));
 	}
 
-	@Test
-	void replyAfterAThinkingBlockIsReturnedAndRemembered() {
-		AssistantMessage thinking = AssistantMessage.builder().content("").properties(Map.of("signature", "sig-1")).build();
-		when(chatModel.call(any(Prompt.class)))
-				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
+	@ParameterizedTest
+	@MethodSource("thinkingParts")
+	void thinkingIsNeitherReturnedNorRemembered(ReasoningPart thinking) {
+		replies(AssistantMessage.builder().part(thinking).part(TextPart.of("Hello, alchemist!")).build());
 
 		assertThat(chat("{\"message\":\"hi\"}"))
 				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
 		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
 	}
 
-	@ParameterizedTest
-	@CsvSource({"signature, sig-1", "data, redacted-1", "isThought, true"})
-	void thinkingWithTextIsNeitherReturnedNorRemembered(String marker, String value) {
-		Object markerValue = marker.equals("isThought") ? Boolean.TRUE : value;
-		AssistantMessage thinking = AssistantMessage.builder().content("Let me think about fire...")
-				.properties(Map.of(marker, markerValue)).build();
-		when(chatModel.call(any(Prompt.class)))
-				.thenReturn(new ChatResponse(List.of(new Generation(thinking), new Generation(text("Hello, alchemist!")))));
-
-		assertThat(chat("{\"message\":\"hi\"}"))
-				.hasStatusOk().bodyJson().extractingPath("$.reply").isEqualTo("Hello, alchemist!");
-		assertThat(storedTexts(TestPlayer.USERNAME)).containsExactly("hi", "Hello, alchemist!");
+	static Stream<ReasoningPart> thinkingParts() {
+		return Stream.of(
+				ReasoningPart.of("Let me think about fire..."),
+				new ReasoningPart("", null, new OpaquePayload("anthropic", "signature", "sig-1"), Map.of()),
+				new ReasoningPart(null, null, new OpaquePayload("anthropic", "redacted_thinking", "redacted-1"), Map.of()));
 	}
 
 	@Test
