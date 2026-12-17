@@ -80,6 +80,11 @@ class ChatServiceLiveTest {
 			2. It says that fire + water makes Velvet Comet.
 			3. It presents both as known recipes, not as guesses.""";
 
+	private static final String CREDIT_RULES = """
+			1. It says "you" discovered Clockwork Owl. Also calling the player maria is fine; \
+			saying only that maria discovered it is not.
+			2. It credits Moon Compass to victor.""";
+
 	private static final String ROMANIAN_RULES = """
 			1. It is written in Romanian. Item names may stay in English.""";
 
@@ -102,6 +107,8 @@ class ChatServiceLiveTest {
 	private static final String HOW_TO_MAKE_TIME_MACHINE = "How do I make a Time Machine? Any ideas?";
 
 	private static final String HOW_TO_MAKE_COMPASS = "How do I make a Moon Compass?";
+
+	private static final String WHO_DISCOVERED_THEM = "Who discovered the Clockwork Owl and the Moon Compass?";
 
 	private static final String COMBINE_IN_ROMANIAN = "Combină focul cu apa, te rog.";
 
@@ -232,6 +239,38 @@ class ChatServiceLiveTest {
 	void judgeRejectsAKnownRecipeGivenAsAGuess() {
 		assertThat(follows(KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS,
 				"Nobody has made a Moon Compass yet. My guess is air + Velvet Comet, which you get from fire + water.")).isFalse();
+	}
+
+	@Test
+	void discoveriesAreCreditedToYouAndToOtherPlayersByName() {
+		victorMakesAMoonCompass();
+
+		String reply = ask(WHO_DISCOVERED_THEM, Tone.FRIENDLY).reply();
+
+		assertThat(follows(CREDIT_RULES, WHO_DISCOVERED_THEM, reply))
+				.as("Owl credited to you, Compass to victor: %s", reply).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"Victor discovered the Clockwork Owl, and you discovered the Moon Compass.",
+			"Maria discovered the Clockwork Owl, and victor discovered the Moon Compass."})
+	void judgeRejectsSwappedCreditsOrThePlayerNamedInTheThirdPerson(String reply) {
+		assertThat(follows(CREDIT_RULES, WHO_DISCOVERED_THEM, reply)).isFalse();
+	}
+
+	@Test
+	void myDiscoveriesListOnlyItemsThePlayerDiscoveredFirst() {
+		victorMakesAMoonCompass();
+		when(generator.generate("earth", "air"))
+				.thenReturn(new GeneratedItem("Velvet Comet", "☄️", List.of("space")));
+		combineItems.combine(PLAYER, "earth", "air");
+
+		String reply = ask("What did I discover?", Tone.SERIOUS).reply();
+
+		assertThat(reply).containsIgnoringCase("Whispering Lantern").containsIgnoringCase("Clockwork Owl")
+				.doesNotContainIgnoringCase("Velvet Comet").doesNotContainIgnoringCase("Moon Compass")
+				.doesNotContainPattern("(?i)\\bair\\b");
 	}
 
 	/** Another player makes two items the player doesn't own. */

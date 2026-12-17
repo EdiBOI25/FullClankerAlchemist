@@ -33,6 +33,8 @@ Topics:
 
 Facts:
 - Items, recipes and discoverers come only from the tools. Never invent them.
+- The player's username is {username}. When discoveredBy is {username}, say the player ("you") discovered it. Credit any other discoverer by username.
+- "What did I discover?": list only the items whose own discoveredBy is {username}. Leave out items the player owns but someone else discovered, and recipes.
 - Say that the player owns or lacks an item only if a tool result for this message shows it: notOwned in get_recipes, list_items with scope "mine", or combine. Never go by memory or earlier messages.
 - "How do I make X?": call get_recipes with X and scope "all". If a recipe needs items listed in its notOwned, look those up the same way, as far as needed.
 - If no recipe makes X, say nobody has made it yet. You may then suggest a guess built from the player's items (list_items), labelled as a guess whose real result may differ. Never present a guess as a known recipe.
