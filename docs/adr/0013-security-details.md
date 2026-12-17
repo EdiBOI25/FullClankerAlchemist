@@ -9,7 +9,7 @@ ADR-0011 chose accounts with a session cookie plus HTTP Basic, but left CSRF and
 - Endpoints: `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`. Signup doesn't log in.
 - Login starts a session (cookie, kept in memory) and changes the session id; nothing else creates a session. HTTP Basic is accepted on every endpoint too, without a session.
 - CSRF protection is off. The session cookie is `SameSite=Strict`.
-- The app runs plain HTTP behind a TLS reverse proxy ([Nginx Proxy Manager](../SELF-HOSTING.md)) and trusts its forwarded headers (`server.forward-headers-strategy=native`), so requests that reached the proxy over HTTPS count as HTTPS: the session cookie gets `Secure` and Spring Security adds HSTS. Plain HTTP on the LAN keeps working, without either.
+- The app runs plain HTTP behind a TLS reverse proxy ([Nginx Proxy Manager](../SELF-HOSTING.md)) and trusts its forwarded headers (`server.request.header.forwarded.strategy=web-server`), so requests that reached the proxy over HTTPS count as HTTPS: the session cookie gets `Secure` and Spring Security adds HSTS. Plain HTTP on the LAN keeps working, without either.
 - 401 and 403 are ProblemDetail JSON. A wrong username and a wrong password get the same message.
 - Usernames: 3–30 characters `[a-zA-Z0-9_-]`, stored as typed, unique ignoring case; login ignores the case too. A taken name → 409. The name check and the insert run in one transaction, so concurrent signups queue ([ADR-0012](0012-sqlite-immediate-transactions.md)) and the second sees the first one's row.
 - Passwords: at least 8 characters and at most 72 bytes in UTF-8 (bcrypt's limit: 72 ASCII characters, fewer with accents or emoji), stored as a bcrypt hash. Longer ones get a 400.
