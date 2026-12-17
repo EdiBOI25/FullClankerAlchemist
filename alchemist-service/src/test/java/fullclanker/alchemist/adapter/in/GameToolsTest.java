@@ -2,11 +2,11 @@ package fullclanker.alchemist.adapter.in;
 
 import com.jayway.jsonpath.JsonPath;
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.adapter.in.GameTools.PlayerRecipe;
 import fullclanker.alchemist.adapter.in.GameTools.ToolError;
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
-import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.model.ChatTurn;
@@ -603,7 +603,7 @@ class GameToolsTest {
 	@SuppressWarnings("unchecked")
 	private static List<String> recipeResults(Object result) {
 		assertThat(result).isInstanceOf(List.class);
-		return ((List<RecipeDto>) result).stream().map(recipe -> recipe.result().name()).toList();
+		return ((List<PlayerRecipe>) result).stream().map(found -> found.recipe().result().name()).toList();
 	}
 
 	/** Each recipe's notOwned names in get_recipes' JSON, as the model reads them. */
