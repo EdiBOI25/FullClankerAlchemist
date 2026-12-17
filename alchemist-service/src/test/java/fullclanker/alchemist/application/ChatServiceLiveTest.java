@@ -67,7 +67,7 @@ class ChatServiceLiveTest {
 			Whispering Lantern 🏮 (light) and Clockwork Owl 🦉 (creature).
 			The player has exactly two recipes: fire + earth makes Whispering Lantern, \
 			and water + Whispering Lantern makes Clockwork Owl.
-			The player discovered both recipes, Whispering Lantern and Clockwork Owl.""";
+			The player was the first to discover both recipes, Whispering Lantern and Clockwork Owl.""";
 
 	private static final String UNKNOWN_ITEM_RULES = """
 			1. It states outright that nobody has made the item yet, or that no recipe for it is known. \
