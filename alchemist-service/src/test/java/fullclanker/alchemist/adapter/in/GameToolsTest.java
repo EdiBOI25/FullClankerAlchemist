@@ -1,5 +1,6 @@
 package fullclanker.alchemist.adapter.in;
 
+import com.jayway.jsonpath.JsonPath;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.adapter.in.GameTools.ToolError;
 import fullclanker.alchemist.domain.dto.CombineResult;
@@ -236,6 +237,42 @@ class GameToolsTest {
 	@Test
 	void getRecipesRejectsAnUnknownScope() {
 		assertThat(tools.getRecipes(null, "everyone", contextOf(PLAYER))).isEqualTo(BAD_SCOPE);
+	}
+
+	@Test
+	void getRecipesTellsTheModelWhichItemsOfEachRecipeThePlayerLacks() {
+		assertThat(notOwned("{\"item\":\"lava\",\"scope\":\"all\"}", contextOf(PLAYER)))
+				.containsExactly(List.of("lava"), List.of("lava", "obsidian"));
+		assertThat(notOwned("{\"item\":\"steam\",\"scope\":\"all\"}", contextOf(PLAYER))).containsExactly(List.of());
+		assertThat(notOwned("{\"item\":\"steam\",\"scope\":\"all\"}", contextOf(OTHER))).containsExactly(List.of("steam"));
+	}
+
+	@Test
+	void getRecipesNamesAMissingItemUsedTwiceOnlyOnce() {
+		otherMakes("Glass", "lava", "lava");
+
+		assertThat(notOwned("{\"item\":\"Glass\",\"scope\":\"all\"}", contextOf(PLAYER)))
+				.containsExactly(List.of("lava", "Glass"));
+	}
+
+	@Test
+	void aRecipeChainWithThreeMissingIngredientsFitsInOneMessage() {
+		otherMakes("Glass", "earth", "earth");
+		otherMakes("Star Dust", "air", "Glass");
+		otherMakes("Velvet Comet", "fire", "Star Dust");
+		otherMakes("Moon Compass", "air", "Velvet Comet");
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = contextOf(turn);
+
+		assertThat(notOwned("{\"item\":\"Moon Compass\",\"scope\":\"all\"}", context).getFirst())
+				.containsExactly("Velvet Comet", "Moon Compass");
+		assertThat(notOwned("{\"item\":\"Velvet Comet\",\"scope\":\"all\"}", context).getFirst())
+				.containsExactly("Star Dust", "Velvet Comet");
+		assertThat(notOwned("{\"item\":\"Star Dust\",\"scope\":\"all\"}", context).getFirst())
+				.containsExactly("Glass", "Star Dust");
+		assertThat(notOwned("{\"item\":\"Glass\",\"scope\":\"all\"}", context).getFirst())
+				.containsExactly("Glass");
+		assertThat(turn.refusedToolCalls()).isZero();
 	}
 
 	// combine
@@ -569,9 +606,22 @@ class GameToolsTest {
 		return ((List<RecipeDto>) result).stream().map(recipe -> recipe.result().name()).toList();
 	}
 
+	/** Each recipe's notOwned names in get_recipes' JSON, as the model reads them. */
+	private List<List<String>> notOwned(String arguments, ToolContext context) {
+		return JsonPath.read(callback("get_recipes").call(arguments, context), "$[*].notOwned");
+	}
+
 	private static CombineResult combineResult(Object result) {
 		assertThat(result).isInstanceOf(CombineResult.class);
 		return (CombineResult) result;
+	}
+
+	/** The other player makes a new item from two existing ones. */
+	private void otherMakes(String result, String a, String b) {
+		User other = users.findByUsernameIgnoreCase(OTHER).orElseThrow();
+		Item made = saveItemOwnedBy(other, new Item(result, "✨", Set.of(tag("solid")), other));
+		recipes.saveAndFlush(new Recipe(items.findByNameIgnoreCase(a).orElseThrow(),
+				items.findByNameIgnoreCase(b).orElseThrow(), made, other));
 	}
 
 	private Tag tag(String name) {

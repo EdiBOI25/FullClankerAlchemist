@@ -1,6 +1,8 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.dto.CombineResult;
+import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.InvalidToolInputException;
@@ -16,7 +18,10 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The chat model's tools. They act as the user of the {@link ChatTurn} in the tool context, check inputs like the
@@ -47,6 +52,10 @@ public class GameTools {
 	public record ToolError(String error) {
 	}
 
+	/** A recipe and the names of its items the player doesn't own. */
+	public record PlayerRecipe(RecipeDto recipe, List<String> notOwned) {
+	}
+
 	@Tool(name = "list_items", description = """
 			Lists items with their emoji, tags and who discovered them first. \
 			Scope "mine" lists the player's collection, "all" every item anyone has discovered. \
@@ -66,7 +75,8 @@ public class GameTools {
 	}
 
 	@Tool(name = "get_recipes", description = """
-			Lists known recipes: two input items and the item they make. \
+			Lists known recipes: two input items and the item they make, \
+			with notOwned: the names of those three the player doesn't own (empty: the player owns them all). \
 			With an item, lists the recipes that make it first, then the ones that use it; \
 			an empty list means no recipe in that scope makes or uses it. \
 			Scope "mine" lists recipes whose inputs and result are all in the player's collection, "all" every recipe.""")
@@ -77,10 +87,10 @@ public class GameTools {
 		ChatTurn turn = turnOf(toolContext);
 		return counted(turn, () -> {
 			Scope parsedScope = parsedScope(scope);
-			if (item == null) {
-				return findRecipes.findAll(turn.username(), parsedScope);
-			}
-			return findRecipes.findByItem(turn.username(), parsedScope, normalizedItem(item));
+			List<RecipeDto> recipes = item == null
+					? findRecipes.findAll(turn.username(), parsedScope)
+					: findRecipes.findByItem(turn.username(), parsedScope, normalizedItem(item));
+			return withNotOwned(turn.username(), recipes);
 		});
 	}
 
@@ -103,6 +113,19 @@ public class GameTools {
 			turn.addCombined(result);
 			return result;
 		});
+	}
+
+	private List<PlayerRecipe> withNotOwned(String username, List<RecipeDto> recipes) {
+		Set<String> owned = findItems.findAll(username, Scope.MINE).stream()
+				.map(ItemDto::name)
+				.collect(Collectors.toSet());
+		return recipes.stream()
+				.map(recipe -> new PlayerRecipe(recipe, Stream.of(recipe.itemA(), recipe.itemB(), recipe.result())
+						.map(ItemDto::name)
+						.filter(name -> !owned.contains(name))
+						.distinct()
+						.toList()))
+				.toList();
 	}
 
 	private static ChatTurn turnOf(ToolContext toolContext) {
