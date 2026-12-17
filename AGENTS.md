@@ -5,7 +5,7 @@ Instructions for AI coding agents (Claude Code, Copilot, Junie, Codex) and human
 ## Project
 FullClankerAlchemist: combine two items, the AI invents the result. See [README.md](README.md) and [docs/FEATURES.md](docs/FEATURES.md).
 
-Stack: Java 21, Spring Boot 4.1, Spring AI 2.0 (Gemini or Anthropic), SQLite via JPA/Hibernate, Maven (one module per service). Modules: `alchemist-service` (package `fullclanker.alchemist`, port 2500) and `ai-service` (package `fullclanker.ai`, port 2501); ports in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ports).
+Stack: Java 21, Spring Boot 4.2, Spring AI 2.1 (Gemini or Anthropic), SQLite via JPA/Hibernate, Maven (one module per service). Modules: `alchemist-service` (package `fullclanker.alchemist`, port 2500) and `ai-service` (package `fullclanker.ai`, port 2501); ports in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#ports).
 
 ## Commands
 - Build and test (all modules, from the repo root): `./mvnw verify` (Windows: `mvnw.cmd verify`)

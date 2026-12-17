@@ -35,15 +35,6 @@ public class ChatClientAssistant implements ChatAssistant {
 	/** The finish reason Spring AI reports when a reply stops at the output token cap: Gemini's MAX_TOKENS or Anthropic's max_tokens. */
 	private static final String OUTPUT_TOKEN_CAP_REASON = "max_tokens";
 
-	/** Anthropic metadata key on a thinking generation. */
-	private static final String ANTHROPIC_THINKING = "signature";
-
-	/** Anthropic metadata key on a redacted thinking generation. */
-	private static final String ANTHROPIC_REDACTED_THINKING = "data";
-
-	/** Gemini metadata flag on a thought generation. */
-	private static final String GEMINI_THOUGHT = "isThought";
-
 	private final ChatClient chat;
 
 	private final List<ToolCallback> tools;
@@ -79,7 +70,6 @@ public class ChatClientAssistant implements ChatAssistant {
 		finishReasons.stream().filter(OUTPUT_TOKEN_CAP_REASON::equalsIgnoreCase).findFirst()
 				.ifPresent(reason -> log.warn("Chat reply hit the output token cap (finishReason={})", reason));
 		String reply = generations.stream()
-				.filter(generation -> !isThinking(generation))
 				.map(generation -> generation.getOutput().getText())
 				.filter(Objects::nonNull)
 				.collect(Collectors.joining());
@@ -97,13 +87,6 @@ public class ChatClientAssistant implements ChatAssistant {
 					case ASSISTANT -> new AssistantMessage(entry.content());
 				})
 				.toList();
-	}
-
-	/** Whether the generation is the model's thinking, not its reply. */
-	private static boolean isThinking(Generation generation) {
-		Map<String, Object> metadata = generation.getOutput().getMetadata();
-		return metadata.containsKey(ANTHROPIC_THINKING) || metadata.containsKey(ANTHROPIC_REDACTED_THINKING)
-				|| Boolean.TRUE.equals(metadata.get(GEMINI_THOUGHT));
 	}
 
 }
