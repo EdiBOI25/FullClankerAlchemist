@@ -262,6 +262,15 @@ class ChatControllerTest {
 	}
 
 	@Test
+	void replyWithOnlyThinkingReturnsBadGatewayAndStoresNothing() {
+		replies(AssistantMessage.builder().part(ReasoningPart.of("Let me think about fire...")).build());
+
+		assertThat(chat("{\"message\":\"hi\"}"))
+				.hasStatus(502).bodyJson().extractingPath("$.detail").isEqualTo("Chat model returned no reply, try again later");
+		assertThat(storedTexts(TestPlayer.USERNAME)).isEmpty();
+	}
+
+	@Test
 	void unexpectedToolFailureIsNotReportedAsAModelFailure() {
 		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
