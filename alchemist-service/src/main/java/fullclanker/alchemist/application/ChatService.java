@@ -18,6 +18,7 @@ import reactor.util.context.Context;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
@@ -48,7 +49,7 @@ public class ChatService implements SendChatMessage {
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
-			logMessage(turn, tone, ok ? "ok" : "failed", started, false);
+			logMessage(turn, tone, ok ? Outcome.OK : Outcome.FAILED, started, false);
 		}
 	}
 
@@ -59,7 +60,7 @@ public class ChatService implements SendChatMessage {
 		try {
 			history = findHistory.historyOf(username);
 		} catch (RuntimeException exception) {
-			logMessage(new ChatTurn(username), tone, "failed", started, true);
+			logMessage(new ChatTurn(username), tone, Outcome.FAILED, started, true);
 			throw exception;
 		}
 		AtomicBoolean ended = new AtomicBoolean();
@@ -68,7 +69,7 @@ public class ChatService implements SendChatMessage {
 			FinalText reply = new FinalText(turn);
 			sink.onCancel(() -> {
 				if (ended.compareAndSet(false, true)) {
-					logMessage(turn, tone, "cancelled", started, true);
+					logMessage(turn, tone, Outcome.CANCELLED, started, true);
 				}
 			});
 			sink.onDispose(assistant.stream(history, message, tone, turn)
@@ -79,7 +80,7 @@ public class ChatService implements SendChatMessage {
 							},
 							error -> {
 								if (ended.compareAndSet(false, true)) {
-									logMessage(turn, tone, "failed", started, true);
+									logMessage(turn, tone, Outcome.FAILED, started, true);
 									sink.error(error);
 								}
 							},
@@ -94,11 +95,11 @@ public class ChatService implements SendChatMessage {
 									}
 									rememberChat.remember(username, message, text);
 								} catch (RuntimeException exception) {
-									logMessage(turn, tone, "failed", started, true);
+									logMessage(turn, tone, Outcome.FAILED, started, true);
 									sink.error(exception);
 									return;
 								}
-								logMessage(turn, tone, "ok", started, true);
+								logMessage(turn, tone, Outcome.OK, started, true);
 								sink.complete();
 							},
 							Context.of(sink.contextView())));
@@ -138,8 +139,18 @@ public class ChatService implements SendChatMessage {
 
 	}
 
+	/** How a message ended, as its log line shows it. */
+	private enum Outcome {
+		OK, FAILED, CANCELLED;
+
+		@Override
+		public String toString() {
+			return name().toLowerCase(Locale.ROOT);
+		}
+	}
+
 	/** The message's one log line, never its text. */
-	private static void logMessage(ChatTurn turn, Tone tone, String outcome, long started, boolean streamed) {
+	private static void logMessage(ChatTurn turn, Tone tone, Outcome outcome, long started, boolean streamed) {
 		log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms, streamed={})",
 				turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
 				outcome, Duration.ofNanos(System.nanoTime() - started).toMillis(), streamed);
