@@ -1,6 +1,6 @@
 # 4. Hexagonal architecture
 
-**Status:** Accepted; since [ADR-0010](0010-microservices.md) it applies to `alchemist-service` only
+**Status:** Accepted; since [ADR-0010](0010-microservices.md) it applies to `alchemist-service` only; [ADR-0017](0017-chat-streaming.md) allows Reactor's `Flux` in `domain` as the return type of the two chat streaming ports only
 
 ## Context
 Two developers and several AI agents (Claude Code, Copilot, Junie, Codex) work on the code. We want clear contracts and logic that does not depend on the web layer. The starting idea was three layers: `include` (contracts), `lib` (reusable logic), `src` (wiring).
