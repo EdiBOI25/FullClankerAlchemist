@@ -234,6 +234,22 @@ class ChatStreamTest {
 		assertThat(output.getOut()).containsPattern("outcome=failed, duration=\\d+ ms, streamed=true\\)");
 	}
 
+	/** reason: guard; the 502 body's `combined` keeps a combine made before the model failed (ADR-0014). */
+	@Test
+	void modelFailureAfterACombineEndsWithAnErrorEventThatKeepsTheCombine() throws Exception {
+		when(generator.generate(anyString(), anyString())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}"))))
+				.thenReturn(Flux.error(new RuntimeException("Failed to generate content")));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "combine water and earth"));
+
+		assertThat(events).extracting(Event::name).containsExactly("status", "combined", "error");
+		JsonContent problem = new JsonContent(events.getLast().data());
+		assertThat(problem).extractingPath("$.status").isEqualTo(502);
+		assertThat(problem).extractingPath("$.combined[0].item.name").isEqualTo("Mud");
+	}
+
 	@Test
 	void blankReplyEndsWithAnErrorEvent() throws Exception {
 		streams("  ");
