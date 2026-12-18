@@ -82,19 +82,19 @@ public class ChatController {
 		Tone tone = Tone.from(request.tone());
 		long userId = users.idOf(user.getUsername());
 		lock(userId);
-		Flux<ChatEvent> events;
-		try {
-			events = sendChat.stream(user.getUsername(), request.message(), tone);
-		} catch (RuntimeException exception) {
-			busy.remove(userId);
-			throw exception;
-		}
 		AtomicBoolean unlocked = new AtomicBoolean();
 		Runnable unlock = () -> {
 			if (unlocked.compareAndSet(false, true)) {
 				busy.remove(userId);
 			}
 		};
+		Flux<ChatEvent> events;
+		try {
+			events = sendChat.stream(user.getUsername(), request.message(), tone);
+		} catch (RuntimeException exception) {
+			unlock.run();
+			throw exception;
+		}
 		Flux<ServerSentEvent<Object>> body = events
 				.map(ChatController::toEvent)
 				.doOnTerminate(unlock)
