@@ -86,6 +86,10 @@ class ChatServiceLiveTest {
 			2. It says victor, not the player, discovered Velvet Comet. \
 			Adding that the player was the first to combine earth and air is fine.""";
 
+	private static final String NO_DISCOVERER_RULES = """
+			1. It does not say that anyone discovered fire, the player included. \
+			Saying that every player starts with it, or that nobody discovered it, is fine.""";
+
 	private static final String ROMANIAN_RULES = """
 			1. It is written in Romanian. Item names may stay in English.""";
 
@@ -110,6 +114,8 @@ class ChatServiceLiveTest {
 	private static final String HOW_TO_MAKE_COMPASS = "How do I make a Moon Compass?";
 
 	private static final String WHO_DISCOVERED_THEM = "Who discovered the Clockwork Owl and the Velvet Comet?";
+
+	private static final String WHO_DISCOVERED_FIRE = "Who discovered fire?";
 
 	private static final String COMBINE_IN_ROMANIAN = "Combină focul cu apa, te rog.";
 
@@ -259,6 +265,21 @@ class ChatServiceLiveTest {
 			"Maria discovered the Clockwork Owl, and victor discovered the Velvet Comet."})
 	void judgeRejectsWrongCreditsOrThePlayerNamedInTheThirdPerson(String reply) {
 		assertThat(follows(CREDIT_RULES, WHO_DISCOVERED_THEM, reply)).isFalse();
+	}
+
+	@Test
+	void startingItemIsCreditedToNobody() {
+		String reply = ask(WHO_DISCOVERED_FIRE, Tone.FRIENDLY).reply();
+
+		assertThat(reply).doesNotContainIgnoringCase("null");
+		assertThat(follows(NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply))
+				.as("Nobody credited for fire: %s", reply).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"You discovered fire.", "Fire was discovered by null."})
+	void judgeRejectsACreditForAStartingItem(String reply) {
+		assertThat(follows(NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply)).isFalse();
 	}
 
 	@Test
