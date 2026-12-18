@@ -1,7 +1,10 @@
 package fullclanker.alchemist.application;
 
+import fullclanker.alchemist.domain.dto.ChatEntry;
+import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.Tone;
+import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.in.RememberChat;
@@ -10,8 +13,11 @@ import fullclanker.alchemist.domain.port.out.ChatAssistant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class ChatService implements SendChatMessage {
@@ -41,10 +47,67 @@ public class ChatService implements SendChatMessage {
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
-			log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms)",
-					turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
-					ok ? "ok" : "failed", Duration.ofNanos(System.nanoTime() - started).toMillis());
+			logMessage(turn, tone, ok ? "ok" : "failed", started, false);
 		}
+	}
+
+	@Override
+	public Flux<ChatEvent> stream(String username, String message, Tone tone) {
+		ChatTurn turn = new ChatTurn(username);
+		long started = System.nanoTime();
+		List<ChatEntry> history;
+		try {
+			history = findHistory.historyOf(username);
+		} catch (RuntimeException exception) {
+			logMessage(turn, tone, "failed", started, true);
+			throw exception;
+		}
+		AtomicBoolean ended = new AtomicBoolean();
+		return Flux.create(sink -> {
+			StringBuilder reply = new StringBuilder();
+			sink.onCancel(() -> {
+				if (ended.compareAndSet(false, true)) {
+					logMessage(turn, tone, "cancelled", started, true);
+				}
+			});
+			sink.onDispose(assistant.stream(history, message, tone, turn)
+					.contextWrite(sink.contextView())
+					.subscribe(
+							text -> {
+								reply.append(text);
+								sink.next(new ChatEvent.Token(text));
+							},
+							error -> {
+								if (ended.compareAndSet(false, true)) {
+									logMessage(turn, tone, "failed", started, true);
+									sink.error(error);
+								}
+							},
+							() -> {
+								if (!ended.compareAndSet(false, true)) {
+									return;
+								}
+								try {
+									if (reply.toString().isBlank()) {
+										throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
+									}
+									rememberChat.remember(username, message, reply.toString());
+								} catch (RuntimeException exception) {
+									logMessage(turn, tone, "failed", started, true);
+									sink.error(exception);
+									return;
+								}
+								logMessage(turn, tone, "ok", started, true);
+								sink.complete();
+							}));
+		});
+	}
+
+	/** The message's one log line, never its text. */
+	private static void logMessage(ChatTurn turn, Tone tone, String outcome, long started, boolean streamed) {
+		log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms, streamed={})",
+				turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
+				outcome, Duration.ofNanos(System.nanoTime() - started).toMillis(), streamed);
 	}
 
 }

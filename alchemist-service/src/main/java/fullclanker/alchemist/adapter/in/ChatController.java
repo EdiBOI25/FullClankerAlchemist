@@ -1,5 +1,6 @@
 package fullclanker.alchemist.adapter.in;
 
+import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.ChatRequest;
 import fullclanker.alchemist.domain.dto.Tone;
@@ -11,6 +12,9 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,9 +22,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
 public class ChatController {
@@ -54,6 +61,33 @@ public class ChatController {
 		}
 	}
 
+	@PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+	public ResponseEntity<Flux<ServerSentEvent<Object>>> stream(@AuthenticationPrincipal UserDetails user,
+			@Valid @RequestBody ChatRequest request) {
+		Tone tone = Tone.from(request.tone());
+		long userId = users.idOf(user.getUsername());
+		lock(userId);
+		Flux<ChatEvent> events;
+		try {
+			events = sendChat.stream(user.getUsername(), request.message(), tone);
+		} catch (RuntimeException exception) {
+			busy.remove(userId);
+			throw exception;
+		}
+		AtomicBoolean unlocked = new AtomicBoolean();
+		Runnable unlock = () -> {
+			if (unlocked.compareAndSet(false, true)) {
+				busy.remove(userId);
+			}
+		};
+		Flux<ServerSentEvent<Object>> body = events
+				.map(ChatController::toEvent)
+				.doOnTerminate(unlock)
+				.doOnCancel(unlock)
+				.concatWith(Mono.just(ServerSentEvent.builder((Object) "").event("done").build()));
+		return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(body);
+	}
+
 	@DeleteMapping("/chat")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void clear(@AuthenticationPrincipal UserDetails user) {
@@ -65,6 +99,13 @@ public class ChatController {
 			busy.remove(userId);
 		}
 		log.info("Chat memory cleared for {}", user.getUsername());
+	}
+
+	/** The server-sent event for a chat event. */
+	private static ServerSentEvent<Object> toEvent(ChatEvent event) {
+		return switch (event) {
+			case ChatEvent.Token token -> ServerSentEvent.builder((Object) token.text()).event("token").build();
+		};
 	}
 
 	/** Marks the user's chat busy, or throws if it already is. */

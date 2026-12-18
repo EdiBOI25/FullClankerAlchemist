@@ -19,6 +19,8 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.Map;
@@ -46,13 +48,9 @@ public class ChatClientAssistant implements ChatAssistant {
 
 	@Override
 	public String reply(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
-		List<Message> messages = toMessages(history);
 		ChatResponse response;
 		try {
-			response = chat.prompt()
-					.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
-					.messages(messages)
-					.user(message)
+			response = prompt(history, message, tone, turn)
 					.toolCallbacks(tools)
 					.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn))
 					.call()
@@ -77,6 +75,23 @@ public class ChatClientAssistant implements ChatAssistant {
 			throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
 		}
 		return reply;
+	}
+
+	@Override
+	public Flux<String> stream(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
+		return Flux.defer(() -> prompt(history, message, tone, turn).stream().chatResponse())
+				.subscribeOn(Schedulers.boundedElastic())
+				.flatMapIterable(ChatResponse::getResults)
+				.map(generation -> generation.getOutput().getText())
+				.filter(text -> text != null && !text.isEmpty());
+	}
+
+	/** The system prompt, the history and the message, ready to send. */
+	private ChatClient.ChatClientRequestSpec prompt(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
+		return chat.prompt()
+				.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
+				.messages(toMessages(history))
+				.user(message);
 	}
 
 	/** The stored entries as Spring AI messages for the model. */

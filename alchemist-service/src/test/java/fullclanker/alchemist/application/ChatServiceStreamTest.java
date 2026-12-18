@@ -1,0 +1,125 @@
+package fullclanker.alchemist.application;
+
+import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatEvent;
+import fullclanker.alchemist.domain.dto.Tone;
+import fullclanker.alchemist.domain.port.in.SendChatMessage;
+import fullclanker.alchemist.domain.port.out.ChatAssistant;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** {@link SendChatMessage#stream} cancelled by its subscriber, on a file database without a test transaction. */
+@SpringBootTest
+@Import(TestPlayer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class ChatServiceStreamTest {
+
+	@TempDir
+	static Path temporaryDirectory;
+
+	@Autowired
+	private SendChatMessage sendChat;
+
+	@MockitoBean
+	private ChatAssistant assistant;
+
+	@MockitoSpyBean
+	private ChatHistoryService chatHistory;
+
+	@DynamicPropertySource
+	static void databaseProperties(DynamicPropertyRegistry registry) {
+		registry.add("spring.datasource.url",
+				() -> "jdbc:sqlite:" + temporaryDirectory.resolve("chat-service-stream.db") + "?foreign_keys=true");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void cancelStopsTheModelStreamAndStoresNothing(CapturedOutput output) {
+		Sinks.Many<String> model = Sinks.many().unicast().onBackpressureBuffer();
+		AtomicBoolean modelCancelled = new AtomicBoolean();
+		when(assistant.stream(any(), anyString(), any(), any()))
+				.thenReturn(model.asFlux().doOnCancel(() -> modelCancelled.set(true)));
+		List<ChatEvent> received = new CopyOnWriteArrayList<>();
+		Disposable subscription = sendChat.stream(TestPlayer.USERNAME, "hi", Tone.FRIENDLY).subscribe(received::add);
+		model.tryEmitNext("Hello");
+
+		subscription.dispose();
+		model.tryEmitNext(", alchemist!");
+		model.tryEmitComplete();
+
+		assertThat(received).containsExactly(new ChatEvent.Token("Hello"));
+		assertThat(modelCancelled).isTrue();
+		verify(chatHistory, never()).remember(anyString(), anyString(), anyString());
+		assertThat(output.getOut()).containsPattern("outcome=cancelled, duration=\\d+ ms, streamed=true\\)");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void cancelRacingTheEndLogsOnceAndStoresOnlyWhenOk(CapturedOutput output) throws Exception {
+		int rounds = 30;
+		for (int round = 0; round < rounds; round++) {
+			Sinks.Many<String> model = Sinks.many().unicast().onBackpressureBuffer();
+			when(assistant.stream(any(), eq("race " + round), any(), any())).thenReturn(model.asFlux());
+			Disposable subscription = sendChat.stream(TestPlayer.USERNAME, "race " + round, Tone.FRIENDLY).subscribe();
+			model.tryEmitNext("Hello!");
+			CountDownLatch start = new CountDownLatch(1);
+			Thread end = Thread.ofPlatform().start(() -> {
+				await(start);
+				model.tryEmitComplete();
+			});
+			Thread cancel = Thread.ofPlatform().start(() -> {
+				await(start);
+				subscription.dispose();
+			});
+
+			start.countDown();
+			end.join(10_000);
+			cancel.join(10_000);
+		}
+
+		List<String> lines = output.getOut().lines().filter(line -> line.contains("Chat message from player")).toList();
+		assertThat(lines).hasSize(rounds);
+		long saves = mockingDetails(chatHistory).getInvocations().stream()
+				.filter(invocation -> invocation.getMethod().getName().equals("remember")).count();
+		assertThat(lines.stream().filter(line -> line.contains("outcome=ok")).count()).isEqualTo(saves);
+	}
+
+	private static void await(CountDownLatch latch) {
+		try {
+			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+		}
+	}
+
+}
