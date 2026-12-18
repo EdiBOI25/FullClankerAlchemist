@@ -4,6 +4,7 @@ import com.jayway.jsonpath.JsonPath;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.adapter.in.GameTools.PlayerRecipe;
 import fullclanker.alchemist.adapter.in.GameTools.ToolError;
+import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
@@ -26,6 +27,7 @@ import fullclanker.alchemist.domain.port.out.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -48,6 +50,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -555,6 +558,87 @@ class GameToolsTest {
 				.contains("\"error\":\"Item must be 1 to 50 characters\"");
 		assertThat(callback("combine").call("{\"a\":\"earth\",\"b\":\"water\"}", contextOf(PLAYER)))
 				.contains("\"name\":\"Mud\"", "\"newForUser\":true", "\"firstDiscovery\":true");
+	}
+
+	// status and combined events
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', nullValues = "-", value = {
+			"-   | -   | looking at your items",
+			"all | -   | looking at everyone's items",
+			"-   | hot | looking at your items tagged hot"})
+	void listItemsReportsWhatItLooksAt(String scope, String tag, String status) {
+		List<ChatEvent> events = new ArrayList<>();
+
+		tools.listItems(scope, tag == null ? null : List.of(tag), contextOf(new ChatTurn(PLAYER, events::add)));
+
+		assertThat(events).containsExactly(new ChatEvent.Status(status));
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', nullValues = "-", value = {
+			"-        | -   | looking up your recipes",
+			"-        | all | looking up everyone's recipes",
+			"' steam' | -   | looking up recipes for steam"})
+	void getRecipesReportsWhatItLooksUp(String item, String scope, String status) {
+		List<ChatEvent> events = new ArrayList<>();
+
+		tools.getRecipes(item, scope, contextOf(new ChatTurn(PLAYER, events::add)));
+
+		assertThat(events).containsExactly(new ChatEvent.Status(status));
+	}
+
+	@Test
+	void combineReportsItsStatusThenItsResult() {
+		List<ChatEvent> events = new ArrayList<>();
+
+		CombineResult steam = combineResult(tools.combine(" fire", "water ", contextOf(new ChatTurn(PLAYER, events::add))));
+
+		assertThat(events).containsExactly(new ChatEvent.Status("combining fire + water"), new ChatEvent.Combined(steam));
+	}
+
+	@Test
+	void aFailedCombineReportsOnlyItsStatus() {
+		List<ChatEvent> events = new ArrayList<>();
+
+		tools.combine("water", "watr", contextOf(new ChatTurn(PLAYER, events::add)));
+
+		assertThat(events).containsExactly(new ChatEvent.Status("combining water + watr"));
+	}
+
+	@Test
+	void aCallPastTheCallLimitReportsNothing() {
+		List<ChatEvent> events = new ArrayList<>();
+		ToolContext context = contextOf(new ChatTurn(PLAYER, events::add));
+		for (int call = 0; call < 5; call++) {
+			tools.listItems(null, null, context);
+		}
+		events.clear();
+
+		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
+		assertThat(events).isEmpty();
+	}
+
+	@Test
+	void aSecondCombineRefusedByTheCombineLimitReportsNothing() {
+		List<ChatEvent> events = new ArrayList<>();
+		ToolContext context = contextOf(new ChatTurn(PLAYER, events::add));
+		combineResult(tools.combine("fire", "water", context));
+		events.clear();
+
+		assertThat(tools.combine("fire", "water", context)).isEqualTo(COMBINE_LIMIT);
+		assertThat(events).isEmpty();
+	}
+
+	@Test
+	void callsWithBadInputReportNothing() {
+		List<ChatEvent> events = new ArrayList<>();
+		ToolContext context = contextOf(new ChatTurn(PLAYER, events::add));
+
+		assertThat(tools.combine("", "water", context)).isEqualTo(BAD_ITEM);
+		assertThat(tools.listItems("nope", null, context)).isEqualTo(BAD_SCOPE);
+		assertThat(tools.getRecipes(" ", null, context)).isEqualTo(BAD_ITEM);
+		assertThat(events).isEmpty();
 	}
 
 	private ToolCallback callback(String name) {

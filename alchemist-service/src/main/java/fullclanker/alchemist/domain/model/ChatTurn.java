@@ -1,10 +1,12 @@
 package fullclanker.alchemist.domain.model;
 
+import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.CombineResult;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /** The tool state of one chat message: whose collection the tools act on and how many calls were made. */
 public final class ChatTurn {
@@ -26,8 +28,16 @@ public final class ChatTurn {
 
 	private final List<CombineResult> combined = new ArrayList<>();
 
+	private final Consumer<ChatEvent> events;
+
 	public ChatTurn(String username) {
+		this(username, event -> {
+		});
+	}
+
+	public ChatTurn(String username, Consumer<ChatEvent> events) {
 		this.username = Objects.requireNonNull(username, "username");
+		this.events = Objects.requireNonNull(events, "events");
 	}
 
 	public String username() {
@@ -76,8 +86,16 @@ public final class ChatTurn {
 		return true;
 	}
 
-	public synchronized void addCombined(CombineResult result) {
-		combined.add(result);
+	public void addCombined(CombineResult result) {
+		synchronized (this) {
+			combined.add(result);
+		}
+		events.accept(new ChatEvent.Combined(result));
+	}
+
+	/** Reports what a tool is doing. */
+	public void status(String text) {
+		events.accept(new ChatEvent.Status(text));
 	}
 
 }

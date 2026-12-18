@@ -53,18 +53,18 @@ public class ChatService implements SendChatMessage {
 
 	@Override
 	public Flux<ChatEvent> stream(String username, String message, Tone tone) {
-		ChatTurn turn = new ChatTurn(username);
 		long started = System.nanoTime();
 		List<ChatEntry> history;
 		try {
 			history = findHistory.historyOf(username);
 		} catch (RuntimeException exception) {
-			logMessage(turn, tone, "failed", started, true);
+			logMessage(new ChatTurn(username), tone, "failed", started, true);
 			throw exception;
 		}
 		AtomicBoolean ended = new AtomicBoolean();
 		return Flux.create(sink -> {
-			StringBuilder reply = new StringBuilder();
+			ChatTurn turn = new ChatTurn(username, sink::next);
+			FinalText reply = new FinalText(turn);
 			sink.onCancel(() -> {
 				if (ended.compareAndSet(false, true)) {
 					logMessage(turn, tone, "cancelled", started, true);
@@ -74,7 +74,7 @@ public class ChatService implements SendChatMessage {
 					.contextWrite(sink.contextView())
 					.subscribe(
 							text -> {
-								reply.append(text);
+								reply.add(text);
 								sink.next(new ChatEvent.Token(text));
 							},
 							error -> {
@@ -88,10 +88,11 @@ public class ChatService implements SendChatMessage {
 									return;
 								}
 								try {
-									if (reply.toString().isBlank()) {
+									String text = reply.text();
+									if (text.isBlank()) {
 										throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
 									}
-									rememberChat.remember(username, message, reply.toString());
+									rememberChat.remember(username, message, text);
 								} catch (RuntimeException exception) {
 									logMessage(turn, tone, "failed", started, true);
 									sink.error(exception);
@@ -101,6 +102,39 @@ public class ChatService implements SendChatMessage {
 								sink.complete();
 							}));
 		});
+	}
+
+	/** The reply text written since the message's last tool call. */
+	private static final class FinalText {
+
+		private final ChatTurn turn;
+
+		private final StringBuilder text = new StringBuilder();
+
+		private int callsSeen;
+
+		FinalText(ChatTurn turn) {
+			this.turn = turn;
+		}
+
+		void add(String piece) {
+			int calls = calls();
+			if (calls != callsSeen) {
+				text.setLength(0);
+				callsSeen = calls;
+			}
+			text.append(piece);
+		}
+
+		/** Empty when a tool call came after the last piece. */
+		String text() {
+			return calls() == callsSeen ? text.toString() : "";
+		}
+
+		private int calls() {
+			return turn.toolCalls() + turn.refusedToolCalls();
+		}
+
 	}
 
 	/** The message's one log line, never its text. */

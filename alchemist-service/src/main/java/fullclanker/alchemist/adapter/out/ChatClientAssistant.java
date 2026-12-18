@@ -51,8 +51,6 @@ public class ChatClientAssistant implements ChatAssistant {
 		ChatResponse response;
 		try {
 			response = prompt(history, message, tone, turn)
-					.toolCallbacks(tools)
-					.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn))
 					.call()
 					.chatResponse();
 		} catch (ToolExecutionException exception) {
@@ -82,11 +80,21 @@ public class ChatClientAssistant implements ChatAssistant {
 		return Flux.defer(() -> prompt(history, message, tone, turn).stream().chatResponse())
 				.subscribeOn(Schedulers.boundedElastic())
 				.flatMapIterable(ChatResponse::getResults)
-				.doOnNext(generation -> warnIfCut(generation.getMetadata().getFinishReason()))
-				.map(generation -> generation.getOutput().getText())
-				.filter(text -> text != null && !text.isEmpty())
-				.onErrorMap(failure -> !(failure instanceof ChatFailedException),
-						failure -> new ChatFailedException("Chat model failed, try again later", turn.combined(), failure));
+				.<String>handle((generation, sink) -> {
+					String finishReason = generation.getMetadata().getFinishReason();
+					if (ToolCallLimitExceededException.FINISH_REASON.equals(finishReason)) {
+						sink.error(new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined()));
+						return;
+					}
+					warnIfCut(finishReason);
+					String text = generation.getOutput().getText();
+					if (text != null && !text.isEmpty()) {
+						sink.next(text);
+					}
+				})
+				.onErrorMap(failure -> !(failure instanceof ChatFailedException), failure -> failure instanceof ToolExecutionException toolFailure
+						? new ChatToolFailedException(toolFailure)
+						: new ChatFailedException("Chat model failed, try again later", turn.combined(), failure));
 	}
 
 	/** Warns when a reply stopped at the output token cap. */
@@ -96,12 +104,14 @@ public class ChatClientAssistant implements ChatAssistant {
 		}
 	}
 
-	/** The system prompt, the history and the message, ready to send. */
+	/** The system prompt, the history, the message and the tools, ready to send. */
 	private ChatClient.ChatClientRequestSpec prompt(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
 		return chat.prompt()
 				.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
 				.messages(toMessages(history))
-				.user(message);
+				.user(message)
+				.toolCallbacks(tools)
+				.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn));
 	}
 
 	/** The stored entries as Spring AI messages for the model. */

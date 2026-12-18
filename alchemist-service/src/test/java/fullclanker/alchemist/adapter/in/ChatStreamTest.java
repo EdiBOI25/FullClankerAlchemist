@@ -3,6 +3,7 @@ package fullclanker.alchemist.adapter.in;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.application.ChatHistoryService;
 import fullclanker.alchemist.domain.dto.ChatEntry;
+import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.AfterEach;
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.TextPart;
@@ -290,6 +293,62 @@ class ChatStreamTest {
 	}
 
 	@Test
+	void toolRoundStreamsItsStatusAndCombineBetweenTokens() throws Exception {
+		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(text("Let me combine those.")), response(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"))))
+				.thenReturn(Flux.just(response(text("You made ")), response(text("Steam!"))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "combine fire and water"));
+
+		assertThat(events).extracting(Event::name).containsExactly("token", "status", "combined", "token", "token", "done");
+		assertThat(events.get(1).data()).isEqualTo("combining fire + water");
+		assertThat(new JsonContent(events.get(2).data())).extractingPath("$.item.name").isEqualTo("Steam");
+		assertThat(storedTexts()).containsExactly("combine fire and water", "You made Steam!");
+	}
+
+	@Test
+	void toolCallLimitEndsWithAnErrorEventWithoutTheLimitText() throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.just(response(toolCall("list_items", "{}"))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "list my items again and again"));
+
+		assertThat(events).extracting(Event::name).containsExactly("status", "status", "status", "status", "status", "error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(502);
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.detail")
+				.isEqualTo("Chat model made too many tool calls, try again later");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void toolFailureEndsWithAServerErrorEvent(CapturedOutput output) throws Exception {
+		when(generator.generate(anyString(), anyString())).thenThrow(new IllegalStateException("unexpected"));
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(toolCall("combine", "{\"a\":\"earth\",\"b\":\"air\"}"))))
+				.thenReturn(Flux.just(response(text("never sent"))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "combine earth and air"));
+
+		assertThat(events).extracting(Event::name).containsExactly("status", "error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(500);
+		assertThat(output.getOut()).contains("Chat tool failed");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "  "})
+	void blankFinalRoundAfterAToolStepEndsWithAnErrorEvent(String finalText) throws Exception {
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(text("Let me look.")), response(toolCall("list_items", "{}"))))
+				.thenReturn(Flux.just(response(text(finalText))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "what do I have?"));
+
+		assertThat(events.getLast().name()).isEqualTo("error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(502);
+		assertThat(storedTexts()).isEmpty();
+	}
+
+	@Test
 	void streamedResponseTurnsOffProxyBuffering() throws Exception {
 		streams("Hello!");
 
@@ -413,6 +472,12 @@ class ChatStreamTest {
 
 	private static AssistantMessage text(String text) {
 		return AssistantMessage.builder().content(text).build();
+	}
+
+	private static AssistantMessage toolCall(String name, String arguments) {
+		return AssistantMessage.builder().content("")
+				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", name, arguments)))
+				.build();
 	}
 
 }

@@ -1,11 +1,21 @@
 package fullclanker.alchemist.application;
 
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.ChatEvent;
+import fullclanker.alchemist.domain.dto.CombineResult;
+import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.dto.Tone;
+import fullclanker.alchemist.domain.model.ChatTurn;
+import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.in.SendChatMessage;
 import fullclanker.alchemist.domain.port.out.ChatAssistant;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.reactivestreams.Subscription;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,12 +23,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import reactor.core.Disposable;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
@@ -28,6 +40,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,8 +61,17 @@ class ChatServiceStreamTest {
 	@TempDir
 	static Path temporaryDirectory;
 
+	private static final CombineResult STEAM =
+			new CombineResult(new ItemDto(5L, "Steam", "💨", null, List.of("gas", "hot"), TestPlayer.USERNAME), true, true);
+
 	@Autowired
 	private SendChatMessage sendChat;
+
+	@Autowired
+	private FindChatHistory findHistory;
+
+	@Autowired
+	private JdbcTemplate jdbc;
 
 	@MockitoBean
 	private ChatAssistant assistant;
@@ -60,6 +83,72 @@ class ChatServiceStreamTest {
 	static void databaseProperties(DynamicPropertyRegistry registry) {
 		registry.add("spring.datasource.url",
 				() -> "jdbc:sqlite:" + temporaryDirectory.resolve("chat-service-stream.db") + "?foreign_keys=true");
+	}
+
+	@BeforeEach
+	void startWithNoStoredChat() {
+		jdbc.update("delete from chat_message");
+	}
+
+	@Test
+	void toolEventsKeepTheirPlaceBetweenTokensWhenRequestedOneAtATime() {
+		streamsAToolStep(turn -> {
+			turn.tryCountToolCall();
+			turn.status("combining fire + water");
+			turn.addCombined(STEAM);
+		});
+		List<ChatEvent> received = new CopyOnWriteArrayList<>();
+
+		sendChat.stream(TestPlayer.USERNAME, "combine fire and water", Tone.FRIENDLY).subscribe(new BaseSubscriber<>() {
+			@Override
+			protected void hookOnSubscribe(Subscription subscription) {
+				request(1);
+			}
+
+			@Override
+			protected void hookOnNext(ChatEvent event) {
+				received.add(event);
+				request(1);
+			}
+		});
+
+		assertThat(received).containsExactly(new ChatEvent.Token("Let me combine those."),
+				new ChatEvent.Status("combining fire + water"), new ChatEvent.Combined(STEAM),
+				new ChatEvent.Token("You made Steam!"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("toolSteps")
+	void savedReplyLeavesOutTheToolStepText(String step, Consumer<ChatTurn> toolCall) {
+		streamsAToolStep(toolCall);
+
+		sendChat.stream(TestPlayer.USERNAME, "combine fire and water", Tone.FRIENDLY).blockLast();
+
+		assertThat(findHistory.historyOf(TestPlayer.USERNAME)).extracting(ChatEntry::content)
+				.containsExactly("combine fire and water", "You made Steam!");
+	}
+
+	static Stream<Arguments> toolSteps() {
+		return Stream.of(
+				Arguments.of("an accepted call", (Consumer<ChatTurn>) turn -> {
+					turn.tryCountToolCall();
+					turn.status("combining fire + water");
+				}),
+				Arguments.of("a call past the call limit", (Consumer<ChatTurn>) ChatTurn::countRefusedToolCall),
+				Arguments.of("a call refused for the combine limit or bad input", (Consumer<ChatTurn>) ChatTurn::tryCountToolCall));
+	}
+
+	/** The model writes a tool step's text, makes the tool call, then writes its reply. */
+	private void streamsAToolStep(Consumer<ChatTurn> toolCall) {
+		when(assistant.stream(any(), anyString(), any(), any())).thenAnswer(invocation -> {
+			ChatTurn turn = invocation.getArgument(3);
+			return Flux.<String>create(sink -> {
+				sink.next("Let me combine those.");
+				toolCall.accept(turn);
+				sink.next("You made Steam!");
+				sink.complete();
+			});
+		});
 	}
 
 	@Test

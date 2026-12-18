@@ -110,6 +110,8 @@ public class ChatController {
 	private static ServerSentEvent<Object> toEvent(ChatEvent event) {
 		return switch (event) {
 			case ChatEvent.Token token -> ServerSentEvent.builder((Object) token.text()).event("token").build();
+			case ChatEvent.Status status -> ServerSentEvent.builder((Object) status.text()).event("status").build();
+			case ChatEvent.Combined combined -> ServerSentEvent.builder((Object) combined.result()).event("combined").build();
 		};
 	}
 

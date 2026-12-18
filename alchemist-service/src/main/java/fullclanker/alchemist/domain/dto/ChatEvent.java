@@ -14,4 +14,12 @@ public sealed interface ChatEvent {
 
 	}
 
+	/** What a tool is doing, in English. */
+	record Status(String text) implements ChatEvent {
+	}
+
+	/** A combine's result. */
+	record Combined(CombineResult result) implements ChatEvent {
+	}
+
 }
