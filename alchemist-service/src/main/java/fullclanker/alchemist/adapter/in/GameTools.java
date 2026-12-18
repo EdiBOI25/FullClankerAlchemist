@@ -68,7 +68,7 @@ public class GameTools {
 		return counted(turn, () -> {
 			Scope parsedScope = parsedScope(scope);
 			List<String> parsedTags = tags == null || tags.isEmpty() ? List.of() : normalizedTags(tags);
-			turn.status((parsedScope == Scope.ALL ? "looking at everyone's items" : "looking at your items")
+			turn.status("looking at " + whose(parsedScope) + " items"
 					+ (parsedTags.isEmpty() ? "" : " tagged " + String.join(", ", parsedTags)));
 			if (parsedTags.isEmpty()) {
 				return findItems.findAll(turn.username(), parsedScope);
@@ -94,7 +94,7 @@ public class GameTools {
 			if (name != null) {
 				turn.status("looking up recipes for " + name);
 			} else {
-				turn.status(parsedScope == Scope.ALL ? "looking up everyone's recipes" : "looking up your recipes");
+				turn.status("looking up " + whose(parsedScope) + " recipes");
 			}
 			List<RecipeDto> recipes = name == null
 					? findRecipes.findAll(turn.username(), parsedScope)
@@ -157,6 +157,11 @@ public class GameTools {
 				| AiServiceUnavailableException exception) {
 			return new ToolError(exception.getMessage());
 		}
+	}
+
+	/** Whose things a scope covers, for status text. */
+	private static String whose(Scope scope) {
+		return scope == Scope.ALL ? "everyone's" : "your";
 	}
 
 	/** "mine" (also when not given) or "all", like REST. */
