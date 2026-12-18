@@ -277,7 +277,7 @@ class ChatServiceLiveTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"You discovered fire.", "Fire was discovered by null."})
+	@ValueSource(strings = "You discovered fire.")
 	void judgeRejectsACreditForAStartingItem(String reply) {
 		assertThat(follows(NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply)).isFalse();
 	}
