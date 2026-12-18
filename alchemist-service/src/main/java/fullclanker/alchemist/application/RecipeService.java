@@ -36,11 +36,10 @@ public class RecipeService implements FindRecipes, DeleteRecipe {
 
 	@Override
 	public List<RecipeDto> findAll(String username, Scope scope) {
-		List<Recipe> found = switch (scope) {
+		return transactions.execute(status -> toDtos(switch (scope) {
 			case MINE -> recipes.findAllOwnedBy(username);
 			case ALL -> recipes.findAllByOrderByIdAsc();
-		};
-		return toDtos(found);
+		}));
 	}
 
 	@Override
@@ -50,11 +49,10 @@ public class RecipeService implements FindRecipes, DeleteRecipe {
 			return List.of();
 		}
 		Long itemId = item.get().getId();
-		List<Recipe> found = switch (scope) {
+		return transactions.execute(status -> toDtos(switch (scope) {
 			case MINE -> recipes.findAllOwnedByInvolving(username, itemId);
 			case ALL -> recipes.findAllInvolving(itemId);
-		};
-		return toDtos(found);
+		}));
 	}
 
 	/** Logs only after the commit, so a failed delete is never reported as done. */

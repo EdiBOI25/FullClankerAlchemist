@@ -1,5 +1,6 @@
 package fullclanker.alchemist.adapter.in;
 
+import com.zaxxer.hikari.HikariDataSource;
 import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.application.ChatHistoryService;
 import fullclanker.alchemist.domain.model.ChatMessage;
@@ -90,6 +91,9 @@ class ChatConcurrencyTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private HikariDataSource dataSource;
+
 	/** Opened by a test to let a held call finish. */
 	private final CountDownLatch release = new CountDownLatch(1);
 
@@ -127,6 +131,18 @@ class ChatConcurrencyTest {
 		assertThat(first.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
 		verify(chatModel, times(1)).call(any(Prompt.class));
 		assertThat(output.getOut().lines().filter(line -> line.contains("Chat message from player"))).hasSize(1);
+	}
+
+	@Test
+	void aMessageHoldsNoDatabaseConnectionDuringTheModelCall() throws Exception {
+		CountDownLatch modelCalled = holdModelCalls("first reply");
+		CompletableFuture<HttpResponse<String>> first = postAsync(TestPlayer.USERNAME, "first");
+		await(modelCalled);
+
+		assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
+
+		release.countDown();
+		assertThat(first.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
 	}
 
 	@Test
