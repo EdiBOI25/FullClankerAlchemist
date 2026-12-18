@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-/** The tool state of one chat message: whose collection the tools act on and how many calls were made. */
+/** One chat message's state: its user, its tool calls and its reply text. */
 public final class ChatTurn {
 
 	public static final String CONTEXT_KEY = "chatTurn";
@@ -29,6 +29,12 @@ public final class ChatTurn {
 	private final List<CombineResult> combined = new ArrayList<>();
 
 	private final Consumer<ChatEvent> events;
+
+	/** The reply text since the last tool call. */
+	private final StringBuilder replyText = new StringBuilder();
+
+	/** The tool calls made when the reply text last started over. */
+	private int callsAtReplyText;
 
 	public ChatTurn(String username) {
 		this(username, event -> {
@@ -91,6 +97,21 @@ public final class ChatTurn {
 			combined.add(result);
 		}
 		events.accept(new ChatEvent.Combined(result));
+	}
+
+	/** Adds reply text; a tool call since the last piece starts it over. */
+	public synchronized void addReplyText(String piece) {
+		int calls = toolCalls + refusedToolCalls;
+		if (calls != callsAtReplyText) {
+			replyText.setLength(0);
+			callsAtReplyText = calls;
+		}
+		replyText.append(piece);
+	}
+
+	/** The reply text after the last tool call; empty when a call came after it. */
+	public synchronized String finalReplyText() {
+		return toolCalls + refusedToolCalls == callsAtReplyText ? replyText.toString() : "";
 	}
 
 	/** Reports what a tool is doing. */

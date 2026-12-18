@@ -66,7 +66,6 @@ public class ChatService implements SendChatMessage {
 		AtomicBoolean ended = new AtomicBoolean();
 		return Flux.create(sink -> {
 			ChatTurn turn = new ChatTurn(username, sink::next);
-			FinalText reply = new FinalText(turn);
 			sink.onCancel(() -> {
 				if (ended.compareAndSet(false, true)) {
 					logMessage(turn, tone, Outcome.CANCELLED, started, true);
@@ -75,7 +74,7 @@ public class ChatService implements SendChatMessage {
 			sink.onDispose(assistant.stream(history, message, tone, turn)
 					.subscribe(
 							text -> {
-								reply.add(text);
+								turn.addReplyText(text);
 								sink.next(new ChatEvent.Token(text));
 							},
 							error -> {
@@ -89,7 +88,7 @@ public class ChatService implements SendChatMessage {
 									return;
 								}
 								try {
-									String text = reply.text();
+									String text = turn.finalReplyText();
 									if (text.isBlank()) {
 										throw ChatFailedException.noReply(turn.combined());
 									}
@@ -104,39 +103,6 @@ public class ChatService implements SendChatMessage {
 							},
 							Context.of(sink.contextView())));
 		});
-	}
-
-	/** The reply text written since the message's last tool call. */
-	private static final class FinalText {
-
-		private final ChatTurn turn;
-
-		private final StringBuilder text = new StringBuilder();
-
-		private int callsSeen;
-
-		FinalText(ChatTurn turn) {
-			this.turn = turn;
-		}
-
-		void add(String piece) {
-			int calls = calls();
-			if (calls != callsSeen) {
-				text.setLength(0);
-				callsSeen = calls;
-			}
-			text.append(piece);
-		}
-
-		/** Empty when a tool call came after the last piece. */
-		String text() {
-			return calls() == callsSeen ? text.toString() : "";
-		}
-
-		private int calls() {
-			return turn.toolCalls() + turn.refusedToolCalls();
-		}
-
 	}
 
 	/** How a message ended, as its log line shows it. */

@@ -16,7 +16,7 @@
 - **`ChatService.stream`:**
   - reads the history before the stream starts, so a failure is an ordinary 500;
   - sends the model's tokens and the turn's events through one sink, so they keep their order;
-  - keeps only the text after the last tool call (any call that reaches `GameTools`) as the reply: a tool step's text is streamed but not saved, as the JSON path doesn't return it; a blank final text fails as in the JSON path (502);
+  - keeps only the text after the last tool call (any call that reaches `GameTools`) as the reply, a rule `ChatTurn` holds next to its call counters: a tool step's text is streamed but not saved, as the JSON path doesn't return it; a blank final text fails as in the JSON path (502);
   - saves the exchange after the model's stream completes and logs one line per message, now with `outcome=ok|failed|cancelled` and `streamed=true|false`; completion, failure and cancel claim one flag, so exactly one of them logs and only completion saves.
 - **`ChatClientAssistant.stream`** runs the model off the request thread, skips empty text, turns the tool-limit chunk into a 502 (its text isn't sent) and maps failures as `reply` does.
 - **`ChatController`:** a second `@PostMapping("/chat")` that produces `text/event-stream`, with the same validation and lock, so 400, 401 and 409 are ordinary responses before any stream. Events: `token` (raw text), `status` (text), `combined` (`CombineResult` JSON), `error` (ProblemDetail JSON, then the stream ends) and `done` (empty data).
