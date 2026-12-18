@@ -236,6 +236,16 @@ class ChatStreamTest {
 		assertThat(output.getOut()).containsPattern("outcome=failed, duration=\\d+ ms, streamed=true\\)");
 	}
 
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedStreamIsLoggedByTheAppAlone(CapturedOutput output) throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.error(new RuntimeException("Failed to generate content")));
+
+		events(stream(TestPlayer.USERNAME, "hi"));
+
+		assertThat(output.getAll()).contains("Chat failed").doesNotContain("Aggregation Error");
+	}
+
 	/** reason: guard; the 502 body's `combined` keeps a combine made before the model failed (ADR-0014). */
 	@Test
 	void modelFailureAfterACombineEndsWithAnErrorEventThatKeepsTheCombine() throws Exception {
