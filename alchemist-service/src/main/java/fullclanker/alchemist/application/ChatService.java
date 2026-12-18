@@ -90,7 +90,7 @@ public class ChatService implements SendChatMessage {
 								try {
 									String text = reply.text();
 									if (text.isBlank()) {
-										throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
+										throw ChatFailedException.noReply(turn.combined());
 									}
 									rememberChat.remember(username, message, text);
 								} catch (RuntimeException exception) {

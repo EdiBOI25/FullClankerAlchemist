@@ -53,24 +53,21 @@ public class ChatClientAssistant implements ChatAssistant {
 			response = prompt(history, message, tone, turn)
 					.call()
 					.chatResponse();
-		} catch (ToolExecutionException exception) {
-			throw new ChatToolFailedException(exception);
 		} catch (RuntimeException exception) {
-			throw new ChatFailedException("Chat model failed, try again later", turn.combined(), exception);
+			throw failure(exception, turn);
 		}
 		List<Generation> generations = response == null ? List.of() : response.getResults();
 		List<String> finishReasons = generations.stream().map(generation -> generation.getMetadata().getFinishReason()).toList();
 		if (finishReasons.contains(ToolCallLimitExceededException.FINISH_REASON)) {
-			throw new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined());
+			throw ChatFailedException.tooManyToolCalls(turn.combined());
 		}
-		finishReasons.stream().filter(OUTPUT_TOKEN_CAP_REASON::equalsIgnoreCase).findFirst()
-				.ifPresent(reason -> log.warn("Chat reply hit the output token cap (finishReason={})", reason));
+		finishReasons.forEach(ChatClientAssistant::warnIfCut);
 		String reply = generations.stream()
 				.map(generation -> generation.getOutput().getText())
 				.filter(Objects::nonNull)
 				.collect(Collectors.joining());
 		if (reply.isBlank()) {
-			throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
+			throw ChatFailedException.noReply(turn.combined());
 		}
 		return reply;
 	}
@@ -83,7 +80,7 @@ public class ChatClientAssistant implements ChatAssistant {
 				.<String>handle((generation, sink) -> {
 					String finishReason = generation.getMetadata().getFinishReason();
 					if (ToolCallLimitExceededException.FINISH_REASON.equals(finishReason)) {
-						sink.error(new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined()));
+						sink.error(ChatFailedException.tooManyToolCalls(turn.combined()));
 						return;
 					}
 					warnIfCut(finishReason);
@@ -92,9 +89,16 @@ public class ChatClientAssistant implements ChatAssistant {
 						sink.next(text);
 					}
 				})
-				.onErrorMap(failure -> !(failure instanceof ChatFailedException), failure -> failure instanceof ToolExecutionException toolFailure
-						? new ChatToolFailedException(toolFailure)
-						: new ChatFailedException("Chat model failed, try again later", turn.combined(), failure));
+				.onErrorMap(failure -> failure(failure, turn));
+	}
+
+	/** The domain exception for a failed model call: a tool's own failure, else the model's. */
+	private static RuntimeException failure(Throwable failure, ChatTurn turn) {
+		return switch (failure) {
+			case ChatFailedException known -> known;
+			case ToolExecutionException toolFailure -> new ChatToolFailedException(toolFailure);
+			default -> ChatFailedException.modelFailed(turn.combined(), failure);
+		};
 	}
 
 	/** Warns when a reply stopped at the output token cap. */
