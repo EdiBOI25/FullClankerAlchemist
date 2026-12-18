@@ -96,9 +96,8 @@ public class ChatController {
 				.map(ChatController::toEvent)
 				.doOnTerminate(unlock)
 				.doOnCancel(unlock)
-				.concatWith(Mono.just(ServerSentEvent.builder((Object) "").event("done").build()))
-				.onErrorResume(failure -> Mono.just(
-						ServerSentEvent.builder((Object) problems.chatStreamProblem(failure)).event("error").build()));
+				.concatWith(Mono.just(event("done", "")))
+				.onErrorResume(failure -> Mono.just(event("error", problems.chatStreamProblem(failure))));
 		Flux<ServerSentEvent<Object>> withHeartbeats = body.publish(shared -> Flux.merge(shared, Flux.interval(heartbeat)
 				.onBackpressureDrop()
 				.map(tick -> KEEP_ALIVE)
@@ -122,10 +121,15 @@ public class ChatController {
 	/** The server-sent event for a chat event. */
 	private static ServerSentEvent<Object> toEvent(ChatEvent event) {
 		return switch (event) {
-			case ChatEvent.Token token -> ServerSentEvent.builder((Object) token.text()).event("token").build();
-			case ChatEvent.Status status -> ServerSentEvent.builder((Object) status.text()).event("status").build();
-			case ChatEvent.Combined combined -> ServerSentEvent.builder((Object) combined.result()).event("combined").build();
+			case ChatEvent.Token token -> event("token", token.text());
+			case ChatEvent.Status status -> event("status", status.text());
+			case ChatEvent.Combined combined -> event("combined", combined.result());
 		};
+	}
+
+	/** A named server-sent event with its data. */
+	private static ServerSentEvent<Object> event(String name, Object data) {
+		return ServerSentEvent.builder(data).event(name).build();
 	}
 
 	/** Marks the user's chat busy, or throws if it already is. */
