@@ -52,7 +52,7 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #80 feat: `POST /chat {message, tone}` using `GameTools` (tone `FRIENDLY`, `SERIOUS` or `WIZARD`)
 - [x] #81 feat: chat memory per user (JPA store, `DELETE /chat`, one message at a time)
 - [x] #82 test: AI-judged tests (Spring AI evaluators) for the generation and the chat, live only
-- [ ] #83 feat: stream chat replies as server-sent events
+- [x] #83 feat: stream chat replies as server-sent events
 
 ## Phase 7 – RAG with Chroma
 - [ ] docs: research the embedding model, ADR for Chroma

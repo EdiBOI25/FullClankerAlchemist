@@ -1,7 +1,10 @@
 package fullclanker.alchemist.application;
 
+import fullclanker.alchemist.domain.dto.ChatEntry;
+import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.ChatReply;
 import fullclanker.alchemist.domain.dto.Tone;
+import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.in.RememberChat;
@@ -10,8 +13,13 @@ import fullclanker.alchemist.domain.port.out.ChatAssistant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
+import reactor.util.context.Context;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class ChatService implements SendChatMessage {
@@ -41,10 +49,77 @@ public class ChatService implements SendChatMessage {
 			ok = true;
 			return new ChatReply(reply, turn.combined());
 		} finally {
-			log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms)",
-					turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
-					ok ? "ok" : "failed", Duration.ofNanos(System.nanoTime() - started).toMillis());
+			logMessage(turn, tone, ok ? Outcome.OK : Outcome.FAILED, started, false);
 		}
+	}
+
+	@Override
+	public Flux<ChatEvent> stream(String username, String message, Tone tone) {
+		long started = System.nanoTime();
+		List<ChatEntry> history;
+		try {
+			history = findHistory.historyOf(username);
+		} catch (RuntimeException exception) {
+			logMessage(new ChatTurn(username), tone, Outcome.FAILED, started, true);
+			throw exception;
+		}
+		return Flux.create(sink -> {
+			AtomicBoolean ended = new AtomicBoolean();
+			ChatTurn turn = new ChatTurn(username, sink::next);
+			sink.onCancel(() -> {
+				if (ended.compareAndSet(false, true)) {
+					logMessage(turn, tone, Outcome.CANCELLED, started, true);
+				}
+			});
+			sink.onDispose(assistant.stream(history, message, tone, turn)
+					.subscribe(
+							text -> {
+								turn.addReplyText(text);
+								sink.next(new ChatEvent.Token(text));
+							},
+							error -> {
+								if (ended.compareAndSet(false, true)) {
+									logMessage(turn, tone, Outcome.FAILED, started, true);
+									sink.error(error);
+								}
+							},
+							() -> {
+								if (!ended.compareAndSet(false, true)) {
+									return;
+								}
+								try {
+									String text = turn.finalReplyText();
+									if (text.isBlank()) {
+										throw ChatFailedException.noReply(turn.combined());
+									}
+									rememberChat.remember(username, message, text);
+								} catch (RuntimeException exception) {
+									logMessage(turn, tone, Outcome.FAILED, started, true);
+									sink.error(exception);
+									return;
+								}
+								logMessage(turn, tone, Outcome.OK, started, true);
+								sink.complete();
+							},
+							Context.of(sink.contextView())));
+		});
+	}
+
+	/** How a message ended, as its log line shows it. */
+	private enum Outcome {
+		OK, FAILED, CANCELLED;
+
+		@Override
+		public String toString() {
+			return name().toLowerCase(Locale.ROOT);
+		}
+	}
+
+	/** The message's one log line, never its text. */
+	private static void logMessage(ChatTurn turn, Tone tone, Outcome outcome, long started, boolean streamed) {
+		log.info("Chat message from {} (tone={}, toolCalls={}, refusedToolCalls={}, combineRan={}, outcome={}, duration={} ms, streamed={})",
+				turn.username(), tone, turn.toolCalls(), turn.refusedToolCalls(), turn.combineRan(),
+				outcome, Duration.ofNanos(System.nanoTime() - started).toMillis(), streamed);
 	}
 
 }

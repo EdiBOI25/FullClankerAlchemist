@@ -19,6 +19,8 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
 import java.util.Map;
@@ -46,37 +48,74 @@ public class ChatClientAssistant implements ChatAssistant {
 
 	@Override
 	public String reply(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
-		List<Message> messages = toMessages(history);
 		ChatResponse response;
 		try {
-			response = chat.prompt()
-					.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
-					.messages(messages)
-					.user(message)
-					.toolCallbacks(tools)
-					.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn))
+			response = prompt(history, message, tone, turn)
 					.call()
 					.chatResponse();
-		} catch (ToolExecutionException exception) {
-			throw new ChatToolFailedException(exception);
 		} catch (RuntimeException exception) {
-			throw new ChatFailedException("Chat model failed, try again later", turn.combined(), exception);
+			throw failure(exception, turn);
 		}
 		List<Generation> generations = response == null ? List.of() : response.getResults();
 		List<String> finishReasons = generations.stream().map(generation -> generation.getMetadata().getFinishReason()).toList();
 		if (finishReasons.contains(ToolCallLimitExceededException.FINISH_REASON)) {
-			throw new ChatFailedException("Chat model made too many tool calls, try again later", turn.combined());
+			throw ChatFailedException.tooManyToolCalls(turn.combined());
 		}
-		finishReasons.stream().filter(OUTPUT_TOKEN_CAP_REASON::equalsIgnoreCase).findFirst()
-				.ifPresent(reason -> log.warn("Chat reply hit the output token cap (finishReason={})", reason));
+		finishReasons.forEach(ChatClientAssistant::warnIfCut);
 		String reply = generations.stream()
 				.map(generation -> generation.getOutput().getText())
 				.filter(Objects::nonNull)
 				.collect(Collectors.joining());
 		if (reply.isBlank()) {
-			throw new ChatFailedException("Chat model returned no reply, try again later", turn.combined());
+			throw ChatFailedException.noReply(turn.combined());
 		}
 		return reply;
+	}
+
+	@Override
+	public Flux<String> stream(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
+		return Flux.defer(() -> prompt(history, message, tone, turn).stream().chatResponse())
+				.subscribeOn(Schedulers.boundedElastic())
+				.flatMapIterable(ChatResponse::getResults)
+				.<String>handle((generation, sink) -> {
+					String finishReason = generation.getMetadata().getFinishReason();
+					if (ToolCallLimitExceededException.FINISH_REASON.equals(finishReason)) {
+						sink.error(ChatFailedException.tooManyToolCalls(turn.combined()));
+						return;
+					}
+					warnIfCut(finishReason);
+					String text = generation.getOutput().getText();
+					if (text != null && !text.isEmpty()) {
+						sink.next(text);
+					}
+				})
+				.onErrorMap(failure -> failure(failure, turn));
+	}
+
+	/** The domain exception for a failed model call: a tool's own failure, else the model's. */
+	private static RuntimeException failure(Throwable failure, ChatTurn turn) {
+		return switch (failure) {
+			case ChatFailedException known -> known;
+			case ToolExecutionException toolFailure -> new ChatToolFailedException(toolFailure);
+			default -> ChatFailedException.modelFailed(turn.combined(), failure);
+		};
+	}
+
+	/** Warns when a reply stopped at the output token cap. */
+	private static void warnIfCut(String finishReason) {
+		if (OUTPUT_TOKEN_CAP_REASON.equalsIgnoreCase(finishReason)) {
+			log.warn("Chat reply hit the output token cap (finishReason={})", finishReason);
+		}
+	}
+
+	/** The system prompt, the history, the message and the tools, ready to send. */
+	private ChatClient.ChatClientRequestSpec prompt(List<ChatEntry> history, String message, Tone tone, ChatTurn turn) {
+		return chat.prompt()
+				.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
+				.messages(toMessages(history))
+				.user(message)
+				.toolCallbacks(tools)
+				.toolContext(Map.of(ChatTurn.CONTEXT_KEY, turn));
 	}
 
 	/** The stored entries as Spring AI messages for the model. */

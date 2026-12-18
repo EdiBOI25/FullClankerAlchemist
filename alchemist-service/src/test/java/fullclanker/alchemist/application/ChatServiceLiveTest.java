@@ -137,9 +137,14 @@ class ChatServiceLiveTest {
 	@MockitoSpyBean
 	private RecipeService recipes;
 
-	// Shortcut: fixed pause for Gemini's free tier (15 requests a minute); drop it on a paid key
 	@BeforeEach
 	void pauseOnGemini(@Value("${spring.ai.model.chat}") String provider) throws InterruptedException {
+		waitForGeminiFreeTier(provider);
+	}
+
+	// Shortcut: fixed pause for Gemini's free tier (15 requests a minute); drop it on a paid key
+	/** Pauses before a live test when the provider is Gemini. */
+	static void waitForGeminiFreeTier(String provider) throws InterruptedException {
 		if (provider.equals("google-genai")) {
 			Thread.sleep(Duration.ofSeconds(8));
 		}

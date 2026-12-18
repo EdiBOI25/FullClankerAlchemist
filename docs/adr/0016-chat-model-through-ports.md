@@ -1,6 +1,6 @@
 # 16. Chat model call through our own ports
 
-**Status:** Accepted (puts the model call of [ADR-0014](0014-chat.md) behind our own ports; amends the lines of [ADR-0015](0015-chat-memory-through-ports.md) on `ChatController`'s `ChatClient` call and on who calls `remember`)
+**Status:** Accepted (puts the model call of [ADR-0014](0014-chat.md) behind our own ports; amends the lines of [ADR-0015](0015-chat-memory-through-ports.md) on `ChatController`'s `ChatClient` call and on who calls `remember`); its port list and log-line order are amended by [ADR-0017](0017-chat-streaming.md)
 
 ## Context
 Since `POST /chat` was built, `ChatController` (`adapter.in`) called Spring AI's `ChatClient` itself, so the chat broke the rule in [AGENTS.md](../../AGENTS.md) that `adapter.in` calls `port.in` only. [ADR-0015](0015-chat-memory-through-ports.md) moved memory behind ports and left this call for later.

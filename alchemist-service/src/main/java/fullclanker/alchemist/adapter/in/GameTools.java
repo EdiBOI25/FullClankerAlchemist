@@ -67,10 +67,13 @@ public class GameTools {
 		ChatTurn turn = turnOf(toolContext);
 		return counted(turn, () -> {
 			Scope parsedScope = parsedScope(scope);
-			if (tags == null || tags.isEmpty()) {
+			List<String> parsedTags = tags == null || tags.isEmpty() ? List.of() : normalizedTags(tags);
+			turn.status("looking at " + whose(parsedScope) + " items"
+					+ (parsedTags.isEmpty() ? "" : " tagged " + String.join(", ", parsedTags)));
+			if (parsedTags.isEmpty()) {
 				return findItems.findAll(turn.username(), parsedScope);
 			}
-			return findItems.findByTags(turn.username(), parsedScope, normalizedTags(tags));
+			return findItems.findByTags(turn.username(), parsedScope, parsedTags);
 		});
 	}
 
@@ -87,9 +90,15 @@ public class GameTools {
 		ChatTurn turn = turnOf(toolContext);
 		return counted(turn, () -> {
 			Scope parsedScope = parsedScope(scope);
-			List<RecipeDto> recipes = item == null
+			String name = item == null ? null : normalizedItem(item);
+			if (name != null) {
+				turn.status("looking up recipes for " + name);
+			} else {
+				turn.status("looking up " + whose(parsedScope) + " recipes");
+			}
+			List<RecipeDto> recipes = name == null
 					? findRecipes.findAll(turn.username(), parsedScope)
-					: findRecipes.findByItem(turn.username(), parsedScope, normalizedItem(item));
+					: findRecipes.findByItem(turn.username(), parsedScope, name);
 			return withNotOwned(turn.username(), recipes);
 		});
 	}
@@ -109,6 +118,7 @@ public class GameTools {
 			if (!turn.tryCountCombine()) {
 				return new ToolError("Limit reached: at most " + ChatTurn.MAX_COMBINES + " combine per message");
 			}
+			turn.status("combining " + nameA + " + " + nameB);
 			CombineResult result = combineItems.combine(turn.username(), nameA, nameB);
 			turn.addCombined(result);
 			return result;
@@ -147,6 +157,11 @@ public class GameTools {
 				| AiServiceUnavailableException exception) {
 			return new ToolError(exception.getMessage());
 		}
+	}
+
+	/** Whose things a scope covers, for status text. */
+	private static String whose(Scope scope) {
+		return scope == Scope.ALL ? "everyone's" : "your";
 	}
 
 	/** "mine" (also when not given) or "all", like REST. */
