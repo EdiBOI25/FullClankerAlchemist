@@ -42,12 +42,16 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,6 +68,8 @@ class ChatServiceStreamTest {
 
 	private static final CombineResult STEAM =
 			new CombineResult(new ItemDto(5L, "Steam", "💨", null, List.of("gas", "hot"), TestPlayer.USERNAME), true, true);
+
+	private static final long SLOW_HISTORY_READ_MILLIS = 60;
 
 	@Autowired
 	private SendChatMessage sendChat;
@@ -164,6 +170,42 @@ class ChatServiceStreamTest {
 		assertThat(findHistory.historyOf(TestPlayer.USERNAME)).extracting(ChatEntry::content)
 				.containsExactly("hi", "Hello!", "hi", "Hello!");
 		assertThat(output.getOut().lines().filter(line -> line.contains("outcome=ok"))).hasSize(2);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void streamedDurationIncludesTheHistoryRead(CapturedOutput output) {
+		doAnswer(invocation -> {
+			Thread.sleep(SLOW_HISTORY_READ_MILLIS);
+			return invocation.callRealMethod();
+		}).when(chatHistory).historyOf(TestPlayer.USERNAME);
+		when(assistant.stream(any(), anyString(), any(), any())).thenReturn(Flux.just("Hello!"));
+
+		sendChat.stream(TestPlayer.USERNAME, "hi", Tone.FRIENDLY).blockLast(Duration.ofSeconds(5));
+
+		assertThat(loggedDuration(output, "ok")).isGreaterThanOrEqualTo(SLOW_HISTORY_READ_MILLIS);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void failedHistoryReadLogsTheTimeItTook(CapturedOutput output) {
+		doAnswer(invocation -> {
+			Thread.sleep(SLOW_HISTORY_READ_MILLIS);
+			throw new IllegalStateException("database down");
+		}).when(chatHistory).historyOf(TestPlayer.USERNAME);
+
+		assertThatThrownBy(() -> sendChat.stream(TestPlayer.USERNAME, "hi", Tone.FRIENDLY))
+				.isInstanceOf(IllegalStateException.class);
+
+		assertThat(loggedDuration(output, "failed")).isGreaterThanOrEqualTo(SLOW_HISTORY_READ_MILLIS);
+	}
+
+	/** The duration in the streamed message's log line. */
+	private static long loggedDuration(CapturedOutput output, String outcome) {
+		Matcher matcher = Pattern.compile("outcome=" + outcome + ", duration=(\\d+) ms, streamed=true\\)")
+				.matcher(output.getOut());
+		assertThat(matcher.find()).isTrue();
+		return Long.parseLong(matcher.group(1));
 	}
 
 	@Test
