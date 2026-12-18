@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
@@ -58,6 +59,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -482,6 +484,24 @@ class ChatStreamTest {
 
 		assertThat(response.statusCode()).isEqualTo(400);
 		assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE)).hasValue(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+	}
+
+	/** reason: guard; every kind of bad request answers before any stream starts. */
+	@ParameterizedTest
+	@MethodSource("badBodies")
+	void badBodyIsABadRequestBeforeAnyStream(String body) throws Exception {
+		HttpResponse<String> response = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/chat"))
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(TestPlayer.USERNAME))
+				.header(HttpHeaders.ACCEPT, MediaType.TEXT_EVENT_STREAM_VALUE)
+				.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+				.POST(HttpRequest.BodyPublishers.ofString(body))).get(10, TimeUnit.SECONDS);
+
+		assertThat(response.statusCode()).isEqualTo(400);
+		assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE)).hasValue(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+	}
+
+	static Stream<String> badBodies() {
+		return Stream.of("{\"message\":\"" + "a".repeat(301) + "\"}", "{\"message\":\"hi\",\"tone\":\"grumpy\"}", "not json");
 	}
 
 	/** reason: guard; a missing login answers before any stream starts. */
