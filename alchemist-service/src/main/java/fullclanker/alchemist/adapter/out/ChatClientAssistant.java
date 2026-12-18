@@ -82,8 +82,18 @@ public class ChatClientAssistant implements ChatAssistant {
 		return Flux.defer(() -> prompt(history, message, tone, turn).stream().chatResponse())
 				.subscribeOn(Schedulers.boundedElastic())
 				.flatMapIterable(ChatResponse::getResults)
+				.doOnNext(generation -> warnIfCut(generation.getMetadata().getFinishReason()))
 				.map(generation -> generation.getOutput().getText())
-				.filter(text -> text != null && !text.isEmpty());
+				.filter(text -> text != null && !text.isEmpty())
+				.onErrorMap(failure -> !(failure instanceof ChatFailedException),
+						failure -> new ChatFailedException("Chat model failed, try again later", turn.combined(), failure));
+	}
+
+	/** Warns when a reply stopped at the output token cap. */
+	private static void warnIfCut(String finishReason) {
+		if (OUTPUT_TOKEN_CAP_REASON.equalsIgnoreCase(finishReason)) {
+			log.warn("Chat reply hit the output token cap (finishReason={})", finishReason);
+		}
 	}
 
 	/** The system prompt, the history and the message, ready to send. */

@@ -40,13 +40,16 @@ public class ChatController {
 
 	private final ForgetChat forgetChat;
 
+	private final ApiExceptionHandler problems;
+
 	/** Ids of users with a chat request running. */
 	private final Set<Long> busy = ConcurrentHashMap.newKeySet();
 
-	public ChatController(SendChatMessage sendChat, FindUserId users, ForgetChat forgetChat) {
+	public ChatController(SendChatMessage sendChat, FindUserId users, ForgetChat forgetChat, ApiExceptionHandler problems) {
 		this.sendChat = sendChat;
 		this.users = users;
 		this.forgetChat = forgetChat;
+		this.problems = problems;
 	}
 
 	@PostMapping("/chat")
@@ -84,7 +87,9 @@ public class ChatController {
 				.map(ChatController::toEvent)
 				.doOnTerminate(unlock)
 				.doOnCancel(unlock)
-				.concatWith(Mono.just(ServerSentEvent.builder((Object) "").event("done").build()));
+				.concatWith(Mono.just(ServerSentEvent.builder((Object) "").event("done").build()))
+				.onErrorResume(failure -> Mono.just(
+						ServerSentEvent.builder((Object) problems.chatStreamProblem(failure)).event("error").build()));
 		return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(body);
 	}
 

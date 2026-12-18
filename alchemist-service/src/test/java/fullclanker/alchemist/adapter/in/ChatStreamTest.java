@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.TextPart;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -205,6 +206,87 @@ class ChatStreamTest {
 			assertThat(response.statusCode()).as("message %d", i).isEqualTo(200);
 			assertThat(events(response)).extracting(Event::name).last().isEqualTo("done");
 		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void modelFailureMidStreamEndsWithAnErrorEvent(CapturedOutput output) throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.just(response(text("Fire")))
+				.concatWith(Flux.error(new RuntimeException("Failed to generate content"))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "hi"));
+
+		assertThat(events).extracting(Event::name).containsExactly("token", "error");
+		JsonContent problem = new JsonContent(events.getLast().data());
+		assertThat(problem).extractingPath("$.status").isEqualTo(502);
+		assertThat(problem).extractingPath("$.detail").isEqualTo("Chat model failed, try again later");
+		assertThat(problem).extractingPath("$.combined").asArray().isEmpty();
+		assertThat(storedTexts()).isEmpty();
+		assertThat(output.getOut()).containsPattern("outcome=failed, duration=\\d+ ms, streamed=true\\)");
+	}
+
+	@Test
+	void blankReplyEndsWithAnErrorEvent() throws Exception {
+		streams("  ");
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "hi"));
+
+		assertThat(events).extracting(Event::name).containsExactly("token", "error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(502);
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.detail")
+				.isEqualTo("Chat model returned no reply, try again later");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void saveFailureEndsWithAServerErrorEventLoggedAsAnError(CapturedOutput output) throws Exception {
+		doThrow(new DataAccessResourceFailureException("database is locked"))
+				.when(chatHistory).remember(anyString(), anyString(), anyString());
+		streams("Hello!");
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "hi"));
+
+		assertThat(events).extracting(Event::name).containsExactly("token", "error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(500);
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.detail").isEqualTo("Chat failed, try again later");
+		assertThat(output.getOut()).containsPattern("ERROR .* Chat stream failed")
+				.containsPattern("outcome=failed, duration=\\d+ ms, streamed=true\\)");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void illegalArgumentMidStreamIsAServerErrorNotABadRequest(CapturedOutput output) throws Exception {
+		doThrow(new IllegalArgumentException("internal detail")).when(chatHistory).remember(anyString(), anyString(), anyString());
+		streams("Hello!");
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "hi"));
+
+		assertThat(events).extracting(Event::name).containsExactly("token", "error");
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(500);
+		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.detail").isEqualTo("Chat failed, try again later");
+		assertThat(output.getOut()).containsPattern("outcome=failed, duration=\\d+ ms, streamed=true\\)");
+	}
+
+	@Test
+	void eachFailedStreamReleasesTheLock() throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.error(new RuntimeException("Failed to generate content")));
+
+		for (int i = 0; i < 10; i++) {
+			HttpResponse<String> response = stream(TestPlayer.USERNAME, "hi " + i);
+			assertThat(response.statusCode()).as("message %d", i).isEqualTo(200);
+			assertThat(events(response)).extracting(Event::name).as("message %d", i).containsExactly("error");
+		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void replyCutAtTheOutputTokenCapIsLoggedAndStillDone(CapturedOutput output) throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.just(
+				response(text("Fire and water")),
+				new ChatResponse(List.of(new Generation(text(" make"), ChatGenerationMetadata.builder().finishReason("MAX_TOKENS").build())))));
+
+		assertThat(events(stream(TestPlayer.USERNAME, "hi"))).extracting(Event::name).containsExactly("token", "token", "done");
+		assertThat(output.getOut()).contains("Chat reply hit the output token cap (finishReason=MAX_TOKENS)");
 	}
 
 	@Test

@@ -88,6 +88,18 @@ public class ApiExceptionHandler {
 		return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Chat failed, try again later");
 	}
 
+	/** The problem a chat stream's error event carries. */
+	ProblemDetail chatStreamProblem(Throwable failure) {
+		return switch (failure) {
+			case ChatFailedException exception -> handleChatFailed(exception);
+			case ChatToolFailedException exception -> handleChatToolFailed(exception);
+			default -> {
+				log.error("Chat stream failed", failure);
+				yield problem(HttpStatus.INTERNAL_SERVER_ERROR, "Chat failed, try again later");
+			}
+		};
+	}
+
 	@ExceptionHandler(AiServiceUnavailableException.class)
 	ProblemDetail handleAiServiceUnavailable(AiServiceUnavailableException exception) {
 		return problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
