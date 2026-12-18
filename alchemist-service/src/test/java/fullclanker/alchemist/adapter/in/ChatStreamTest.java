@@ -495,6 +495,29 @@ class ChatStreamTest {
 		assertThat(send(request).get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(401);
 	}
 
+	/** reason: guard; the JSON reply and DELETE /chat share the stream's lock. */
+	@Test
+	void jsonMessageAndClearingWhileOneStreamsAreBusy() throws Exception {
+		CountDownLatch modelCalled = new CountDownLatch(1);
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> {
+			modelCalled.countDown();
+			release.await(10, TimeUnit.SECONDS);
+			return Flux.just(response(text("first reply")));
+		});
+		CompletableFuture<HttpResponse<String>> first = streamAsync(TestPlayer.USERNAME, "first");
+		assertThat(modelCalled.await(10, TimeUnit.SECONDS)).as("the held stream started").isTrue();
+
+		HttpResponse<String> json = send(chatRequest(TestPlayer.USERNAME, "second", null)).get(10, TimeUnit.SECONDS);
+		HttpResponse<String> clear = send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/chat"))
+				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth(TestPlayer.USERNAME))
+				.DELETE()).get(10, TimeUnit.SECONDS);
+
+		assertThat(json.statusCode()).isEqualTo(409);
+		assertThat(clear.statusCode()).isEqualTo(409);
+		release.countDown();
+		assertThat(events(first.get(10, TimeUnit.SECONDS))).extracting(Event::name).containsExactly("token", "done");
+	}
+
 	@Test
 	void secondMessageWhileOneStreamsIsBusyBeforeAnyStream() throws Exception {
 		CountDownLatch modelCalled = new CountDownLatch(1);
