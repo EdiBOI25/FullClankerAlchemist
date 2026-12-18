@@ -58,6 +58,9 @@ public class ChatController {
 		this.users = users;
 		this.forgetChat = forgetChat;
 		this.problems = problems;
+		if (heartbeat.isZero() || heartbeat.isNegative()) {
+			throw new IllegalArgumentException("chat.stream.heartbeat must be positive, was " + heartbeat);
+		}
 		this.heartbeat = heartbeat;
 	}
 
