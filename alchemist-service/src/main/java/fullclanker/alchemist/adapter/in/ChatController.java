@@ -11,6 +11,7 @@ import fullclanker.alchemist.domain.port.in.SendChatMessage;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,6 +36,8 @@ public class ChatController {
 
 	private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
+	private static final ServerSentEvent<Object> KEEP_ALIVE = ServerSentEvent.builder().comment("keep-alive").build();
+
 	private final SendChatMessage sendChat;
 
 	private final FindUserId users;
@@ -42,14 +46,19 @@ public class ChatController {
 
 	private final ApiExceptionHandler problems;
 
+	/** Time between keep-alive comments on an open stream. */
+	private final Duration heartbeat;
+
 	/** Ids of users with a chat request running. */
 	private final Set<Long> busy = ConcurrentHashMap.newKeySet();
 
-	public ChatController(SendChatMessage sendChat, FindUserId users, ForgetChat forgetChat, ApiExceptionHandler problems) {
+	public ChatController(SendChatMessage sendChat, FindUserId users, ForgetChat forgetChat, ApiExceptionHandler problems,
+			@Value("${chat.stream.heartbeat}") Duration heartbeat) {
 		this.sendChat = sendChat;
 		this.users = users;
 		this.forgetChat = forgetChat;
 		this.problems = problems;
+		this.heartbeat = heartbeat;
 	}
 
 	@PostMapping("/chat")
@@ -90,7 +99,11 @@ public class ChatController {
 				.concatWith(Mono.just(ServerSentEvent.builder((Object) "").event("done").build()))
 				.onErrorResume(failure -> Mono.just(
 						ServerSentEvent.builder((Object) problems.chatStreamProblem(failure)).event("error").build()));
-		return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(body);
+		Flux<ServerSentEvent<Object>> withHeartbeats = body.publish(shared -> Flux.merge(shared, Flux.interval(heartbeat)
+				.onBackpressureDrop()
+				.map(tick -> KEEP_ALIVE)
+				.takeUntilOther(shared.ignoreElements())));
+		return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(withHeartbeats);
 	}
 
 	@DeleteMapping("/chat")

@@ -4,6 +4,7 @@ import fullclanker.alchemist.TestPlayer;
 import fullclanker.alchemist.application.ChatHistoryService;
 import fullclanker.alchemist.domain.dto.ChatEntry;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
+import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.port.in.FindChatHistory;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import org.junit.jupiter.api.AfterEach;
@@ -40,11 +41,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.json.JsonContent;
 import reactor.core.publisher.Flux;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -61,7 +67,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 /** {@code POST /chat} as server-sent events over real HTTP, on a file database without a test transaction. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "chat.stream.heartbeat=100ms")
 @Import(TestPlayer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ChatStreamTest {
@@ -346,6 +352,87 @@ class ChatStreamTest {
 		assertThat(events.getLast().name()).isEqualTo("error");
 		assertThat(new JsonContent(events.getLast().data())).extractingPath("$.status").isEqualTo(502);
 		assertThat(storedTexts()).isEmpty();
+	}
+
+	@Test
+	void heartbeatCommentsFlowWhileTheModelIsSlowAndTheStreamStillEnds() throws Exception {
+		when(chatModel.stream(any(Prompt.class))).thenAnswer(invocation -> Flux.just(
+				response(text("Fire ")), response(text("and ")), response(text("water."))).delayElements(Duration.ofMillis(150)));
+
+		HttpResponse<String> response = stream(TestPlayer.USERNAME, "hi");
+
+		assertThat(response.body().lines()).anyMatch(line -> line.startsWith(":"));
+		assertThat(events(response)).extracting(Event::name).containsExactly("token", "token", "token", "done");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void disconnectDuringAHeldModelCallFreesTheLockAndStoresNothing(CapturedOutput output) throws Exception {
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(text("Hello"))).concatWith(Flux.never()))
+				.thenReturn(Flux.just(response(text("Hello again!"))));
+
+		disconnectAfter("event:token", "hi");
+
+		assertThat(eventsOnceAccepted("hi again")).extracting(Event::name).containsExactly("token", "done");
+		assertThat(storedTexts()).containsExactly("hi again", "Hello again!");
+		assertThat(output.getOut()).containsPattern("outcome=cancelled, duration=\\d+ ms, streamed=true\\)");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void disconnectDuringACombineInterruptsItAndStoresNothing(CapturedOutput output) throws Exception {
+		CountDownLatch interrupted = new CountDownLatch(1);
+		when(generator.generate(anyString(), anyString())).thenAnswer(invocation -> {
+			try {
+				release.await(10, TimeUnit.SECONDS);
+			} catch (InterruptedException exception) {
+				interrupted.countDown();
+			}
+			throw new ItemGenerationException("AI call failed for earth + air");
+		});
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(toolCall("combine", "{\"a\":\"earth\",\"b\":\"air\"}"))))
+				.thenReturn(Flux.just(response(text("Hello again!"))));
+
+		disconnectAfter("event:status", "combine earth and air");
+
+		assertThat(interrupted.await(5, TimeUnit.SECONDS)).as("the running combine was interrupted").isTrue();
+		assertThat(eventsOnceAccepted("hi again")).extracting(Event::name).containsExactly("token", "done");
+		assertThat(storedTexts()).containsExactly("hi again", "Hello again!");
+		assertThat(output.getOut()).containsPattern("outcome=cancelled, duration=\\d+ ms, streamed=true\\)")
+				.doesNotContain("onErrorDropped");
+	}
+
+	/** Sends a stream request as a raw HTTP client and drops the connection once the line arrives. */
+	private void disconnectAfter(String linePrefix, String message) throws Exception {
+		String body = "{\"message\":\"" + message + "\"}";
+		try (Socket socket = new Socket("localhost", port)) {
+			socket.setSoTimeout(10_000);
+			socket.getOutputStream().write(("POST /chat HTTP/1.1\r\nHost: localhost\r\n"
+					+ "Authorization: " + TestPlayer.basicAuth(TestPlayer.USERNAME) + "\r\n"
+					+ "Accept: text/event-stream\r\nContent-Type: application/json\r\n"
+					+ "Content-Length: " + body.getBytes(StandardCharsets.UTF_8).length + "\r\n\r\n" + body)
+					.getBytes(StandardCharsets.UTF_8));
+			BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+			String line = reader.readLine();
+			while (line != null && !line.startsWith(linePrefix)) {
+				line = reader.readLine();
+			}
+			assertThat(line).as("%s arrived before the disconnect", linePrefix).isNotNull();
+		}
+	}
+
+	/** The events of the first stream request that isn't rejected as busy, tried for up to 5 seconds. */
+	private List<Event> eventsOnceAccepted(String message) throws Exception {
+		long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+		HttpResponse<String> response = stream(TestPlayer.USERNAME, message);
+		while (response.statusCode() == 409 && System.nanoTime() < deadline) {
+			Thread.sleep(50);
+			response = stream(TestPlayer.USERNAME, message);
+		}
+		assertThat(response.statusCode()).as("accepted once the lock was freed").isEqualTo(200);
+		return events(response);
 	}
 
 	@Test
