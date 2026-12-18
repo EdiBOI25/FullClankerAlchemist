@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
+import reactor.util.context.Context;
 
 import java.time.Duration;
 import java.util.List;
@@ -71,7 +72,6 @@ public class ChatService implements SendChatMessage {
 				}
 			});
 			sink.onDispose(assistant.stream(history, message, tone, turn)
-					.contextWrite(sink.contextView())
 					.subscribe(
 							text -> {
 								reply.add(text);
@@ -100,7 +100,8 @@ public class ChatService implements SendChatMessage {
 								}
 								logMessage(turn, tone, "ok", started, true);
 								sink.complete();
-							}));
+							},
+							Context.of(sink.contextView())));
 		});
 	}
 
