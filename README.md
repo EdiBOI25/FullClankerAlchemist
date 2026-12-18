@@ -26,6 +26,7 @@ curl -c cookies.txt -X POST localhost:2500/auth/login -H "Content-Type: applicat
 curl -b cookies.txt localhost:2500/items
 curl -b cookies.txt -X POST localhost:2500/combine -H "Content-Type: application/json" -d '{"a":"fire","b":"water"}'
 curl -b cookies.txt -X POST localhost:2500/chat -H "Content-Type: application/json" -d '{"message":"What can I make with fire?","tone":"wizard"}'
+curl -N -b cookies.txt -X POST localhost:2500/chat -H "Accept: text/event-stream" -H "Content-Type: application/json" -d '{"message":"Combine fire and water"}'
 curl -b cookies.txt -X DELETE localhost:2500/chat
 curl -b cookies.txt -X POST localhost:2500/auth/logout
 ```
@@ -33,6 +34,8 @@ curl -b cookies.txt -X POST localhost:2500/auth/logout
 Usernames are 3–30 characters (`a-z`, `A-Z`, `0-9`, `_`, `-`), passwords at least 8. Scripts can skip the session and use HTTP Basic instead: `curl -u alice localhost:2500/items` (curl asks for the password).
 
 Chat messages are 1–300 characters; `tone` is `friendly` (the default), `serious` or `wizard`. The answer is `{reply, combined}`: `combined` holds the result when you asked the game master to combine two items, else `[]`. If the AI fails, you get a 502 that still lists under `combined` anything combined before the failure. The game master remembers the last 20 messages (yours and its replies), even after a restart, and `DELETE /chat` makes it forget them. Send one message at a time: a request sent while another of yours is running gets 409.
+
+With `Accept: text/event-stream` (the `curl -N` line), the reply streams as server-sent events while it's written: `token` (a piece of the reply), `status` (what a tool is doing, e.g. `combining fire + water`), `combined` (a combine's result as JSON), then `done`, or a final `error` carrying a problem JSON (the 502 above when the AI fails, else a 500). Lines starting with `:` are keep-alives. Errors before the reply starts (400, 401, 409, …) come as ordinary responses. In Postman: `POST localhost:2500/chat`, Authorization tab → Basic Auth with your username and password, Headers → `Accept: text/event-stream`, Body → raw JSON `{"message":"Combine fire and water"}`, then Send; the events appear as they arrive.
 
 - Logs and traces: [docs/LOGS.md](docs/LOGS.md), Zipkin at http://localhost:2503
 - On a server: [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md)

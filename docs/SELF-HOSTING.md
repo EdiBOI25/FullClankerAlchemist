@@ -25,6 +25,8 @@ Both services on a Linux server with Docker Compose, behind Nginx Proxy Manager,
 ## Reverse proxy (Nginx Proxy Manager)
 Proxy Host: your domain, scheme `http`, forward host = the server's LAN IP (not `localhost`: inside NPM's container that is NPM itself), port `2500`. SSL: same certificate setup as your other services, Force SSL on.
 
+Streamed chat replies (`Accept: text/event-stream`) send `X-Accel-Buffering: no`, which tells Nginx to pass them on unbuffered, and a keep-alive comment every 15 s (`chat.stream.heartbeat`), which keeps them under Nginx's default 60 s read timeout during a long combine. Not yet checked through Nginx Proxy Manager: run the README's `curl -N` line against your domain; the `token` lines should arrive one by one, not all at the end.
+
 ## Day to day
 | Task | Command |
 |---|---|
