@@ -244,7 +244,7 @@ class ChatServiceLiveTest {
 
 	@Test
 	void discoveriesAreCreditedToYouAndToOtherPlayersByName() {
-		playerMakesVictorsVelvetComet();
+		victorMakesAMoonCompassThenPlayerRemakesTheComet();
 
 		String reply = ask(WHO_DISCOVERED_THEM, Tone.FRIENDLY).reply();
 
@@ -263,7 +263,7 @@ class ChatServiceLiveTest {
 
 	@Test
 	void myDiscoveriesListOnlyItemsThePlayerDiscoveredFirst() {
-		playerMakesVictorsVelvetComet();
+		victorMakesAMoonCompassThenPlayerRemakesTheComet();
 
 		String reply = ask("What did I discover?", Tone.SERIOUS).reply();
 
@@ -284,7 +284,7 @@ class ChatServiceLiveTest {
 	}
 
 	/** The player makes victor's Velvet Comet from a new pair. */
-	private void playerMakesVictorsVelvetComet() {
+	private void victorMakesAMoonCompassThenPlayerRemakesTheComet() {
 		victorMakesAMoonCompass();
 		when(generator.generate("earth", "air"))
 				.thenReturn(new GeneratedItem("Velvet Comet", "☄️", List.of("space")));
