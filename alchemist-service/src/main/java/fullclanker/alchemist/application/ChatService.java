@@ -55,16 +55,16 @@ public class ChatService implements SendChatMessage {
 
 	@Override
 	public Flux<ChatEvent> stream(String username, String message, Tone tone) {
-		long started = System.nanoTime();
 		List<ChatEntry> history;
 		try {
 			history = findHistory.historyOf(username);
 		} catch (RuntimeException exception) {
-			logMessage(new ChatTurn(username), tone, Outcome.FAILED, started, true);
+			logMessage(new ChatTurn(username), tone, Outcome.FAILED, System.nanoTime(), true);
 			throw exception;
 		}
-		AtomicBoolean ended = new AtomicBoolean();
 		return Flux.create(sink -> {
+			long started = System.nanoTime();
+			AtomicBoolean ended = new AtomicBoolean();
 			ChatTurn turn = new ChatTurn(username, sink::next);
 			sink.onCancel(() -> {
 				if (ended.compareAndSet(false, true)) {

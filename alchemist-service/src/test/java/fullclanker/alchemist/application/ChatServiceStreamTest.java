@@ -35,6 +35,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -149,6 +150,20 @@ class ChatServiceStreamTest {
 				sink.complete();
 			});
 		});
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void eachSubscriptionIsAWholeMessage(CapturedOutput output) {
+		when(assistant.stream(any(), anyString(), any(), any())).thenAnswer(invocation -> Flux.just("Hello!"));
+		Flux<ChatEvent> stream = sendChat.stream(TestPlayer.USERNAME, "hi", Tone.FRIENDLY);
+
+		stream.blockLast(Duration.ofSeconds(5));
+		stream.blockLast(Duration.ofSeconds(5));
+
+		assertThat(findHistory.historyOf(TestPlayer.USERNAME)).extracting(ChatEntry::content)
+				.containsExactly("hi", "Hello!", "hi", "Hello!");
+		assertThat(output.getOut().lines().filter(line -> line.contains("outcome=ok"))).hasSize(2);
 	}
 
 	@Test
