@@ -51,12 +51,9 @@ class ChatStreamLiveTest {
 				() -> "jdbc:sqlite:" + temporaryDirectory.resolve("chat-stream-live.db") + "?foreign_keys=true");
 	}
 
-	// Shortcut: fixed pause for Gemini's free tier (15 requests a minute), as in ChatServiceLiveTest; drop it on a paid key
 	@BeforeEach
 	void pauseOnGemini(@Value("${spring.ai.model.chat}") String provider) throws InterruptedException {
-		if (provider.equals("google-genai")) {
-			Thread.sleep(Duration.ofSeconds(8));
-		}
+		ChatServiceLiveTest.waitForGeminiFreeTier(provider);
 	}
 
 	@Test
