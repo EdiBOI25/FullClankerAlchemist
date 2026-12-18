@@ -134,6 +134,15 @@ class ChatControllerTest {
 	}
 
 	@ParameterizedTest
+	@CsvSource({"player, player", "PLAYER, player", "other, other"})
+	void storedUsernameReachesTheSystemPrompt(String login, String stored) {
+		replies(text("Hello, alchemist!"));
+
+		assertThat(chatAs(login, "{\"message\":\"hi\"}")).hasStatusOk();
+		assertThat(prompt().getSystemMessage().getText()).contains("The player's username is " + stored + ".");
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"pirate", ""})
 	void unknownToneReturnsBadRequestNamingTheTones(String tone) {
 		assertThat(chat("{\"message\":\"hi\",\"tone\":\"" + tone + "\"}"))

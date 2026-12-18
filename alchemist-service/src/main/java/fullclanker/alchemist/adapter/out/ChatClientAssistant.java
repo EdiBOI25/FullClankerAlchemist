@@ -50,7 +50,7 @@ public class ChatClientAssistant implements ChatAssistant {
 		ChatResponse response;
 		try {
 			response = chat.prompt()
-					.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()))
+					.system(system -> system.text(SYSTEM_PROMPT).param("tone", tone.name()).param("username", turn.username()))
 					.messages(messages)
 					.user(message)
 					.toolCallbacks(tools)
