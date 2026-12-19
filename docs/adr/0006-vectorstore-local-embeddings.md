@@ -1,6 +1,6 @@
 # 6. File-based vector store with local embeddings
 
-**Status:** Rejected: the teacher requires Chroma. A new ADR comes with the embedding model research (RAG phase).
+**Status:** Rejected: the teacher requires Chroma. A new ADR comes with the embedding model research (RAG phase). The store and embedding model are decided in [ADR-0018](0018-rag-qdrant-ollama.md).
 
 ## Context
 RAG and a vector store are required. They are used to search items by meaning and to show the AI similar existing items when combining. Anthropic has no embedding model. The dev laptop has 8 GB RAM and an i3 CPU.
