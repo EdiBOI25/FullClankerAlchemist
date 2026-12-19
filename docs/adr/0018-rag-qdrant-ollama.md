@@ -36,7 +36,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 - **Tests:** Qdrant adapter tests on Testcontainers (compose's pinned image) with a fake `EmbeddingModel` run in every `verify`; search-quality tests on a real Ollama with `all-minilm` run with `OLLAMA_TESTS=true` and set `search.min-score`; live AI tests stay under `LIVE_TESTS`.
 
 ## Consequences
-- `./mvnw verify` needs Docker running, and its first run pulls the Qdrant and Testcontainers images; `OLLAMA_TESTS` also pulls the Ollama image. The first `docker compose up` needs internet to pull the model; after that everything runs offline.
+- `./mvnw verify` needs Docker running, and its first run pulls the Qdrant and Testcontainers images; `OLLAMA_TESTS` also pulls the Ollama image and the model. The first `docker compose up` needs internet to pull the model; after that everything runs offline.
 - In the worst case a new-pair combine takes up to about 24 s longer (10 s Ollama + 2 s Qdrant for the similar items, and the same again to index the result), and each `search_items` call up to about 12 s. A chat message (5 tool calls, 1 combine, ADR-0014) can then take about 72 s longer: from about 360 s to about 432 s. Normally all of these take milliseconds.
 - During a rebuild, which takes seconds, search may answer 503 or return fewer results, and a combine may skip the similar items. An item indexed meanwhile can be lost until the next run, which adds it back because the counts differ.
 - One `search.min-score` serves search and similar items; the quality tests split it if one value can't serve both.
