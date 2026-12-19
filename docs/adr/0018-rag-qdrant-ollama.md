@@ -13,7 +13,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - `QdrantVectorStore` calls Qdrant at startup only with `initialize-schema=true`, and it addresses the collection by name [2].
   - Its quirks, each covered by a test: point ids must be UUIDs [2]; `Long` metadata is stored as a String [3]; a grouped filter expression is dropped, so it matches everything (spring-ai#7440, open) [4], and we use only single `in`/`nin` filters; its gRPC client has no timeout unless we build it ourselves [2].
 - **Embeddings: Ollama with `all-minilm`** (all-MiniLM-L6-v2: 384 dimensions, English, Apache-2.0) [5], in its own container. Items are generated in English, and the chat already calls tools with English names.
-  - Rejected: Spring AI's Transformers model inside the JVM. Its default model downloads from GitHub's `main` branch [6]; its mean pooling runs on DJL's PyTorch engine [6], which downloads libtorch at the first embedding unless a native jar is bundled [7]; and DJL's tokenizer has no musl build for our Alpine images [8].
+  - Rejected: Spring AI's Transformers model inside the JVM. Its default model downloads from GitHub's `main` branch [6]; its mean pooling runs on DJL's PyTorch engine [6], which downloads libtorch at the first embedding unless a native jar is bundled [7]; and DJL's tokenizer picks its native library by OS and CPU only, with no musl variant, and fails on Alpine [8].
   - Rejected: `bge-m3` (multilingual, about 1.2 GB): non-English search isn't needed yet.
 - **Containers and ports** (compose):
   - `qdrant`, pinned to the latest `v1.19.x` patch: Spring AI tests against 1.18.0, and the 1.18 client logs a warning when the server's minor version is more than one away [9].
@@ -51,7 +51,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 5. https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2 (`hidden_size` 384, Apache-2.0); https://ollama.com/library/all-minilm
 6. Spring AI v2.1.0, `models/spring-ai-transformers/.../TransformersEmbeddingModel.java` (default model and tokenizer URIs on `main`, `NDManager` mean pooling) and its `pom.xml` (`ai.djl.pytorch:pytorch-engine`)
 7. DJL v0.36.0, `engines/pytorch/pytorch-engine/README.md`: "By default, DJL will download the PyTorch native libraries"
-8. https://github.com/deepjavalibrary/djl/issues/2946, "libtokenizers.so problems on alpine"
+8. DJL v0.36.0, `extensions/tokenizers/.../jni/LibUtils.java`: the native library is chosen by the platform classifier (OS and CPU); https://github.com/deepjavalibrary/djl/issues/2946, "libtokenizers.so problems on alpine" (closed; an older DJL)
 9. qdrant java-client v1.18.0, `QdrantGrpcClient.java`: `build()` checks versions when `checkCompatibility` is on and warns unless the "minor version difference" is at most 1; Spring AI v2.1.0 `QdrantImage.java` (`qdrant/qdrant:v1.18.0`) and root `pom.xml` (`qdrant.version` 1.18.0)
 10. Ollama `docs/api.md`, "Pull a Model" (`POST /api/pull`)
 11. Docker docs, `manuals/engine/network/port-publishing.md`: "Publishing container ports is insecure by default"
