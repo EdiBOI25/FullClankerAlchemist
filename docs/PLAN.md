@@ -54,14 +54,15 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #82 test: AI-judged tests (Spring AI evaluators) for the generation and the chat, live only
 - [x] #83 feat: stream chat replies as server-sent events
 
-## Phase 7 – RAG with Chroma
-- [ ] docs: research the embedding model, ADR for Chroma
-- [ ] chore: `chroma` in compose
-- [ ] feat: add each item to Chroma when it's created, base items included
-- [ ] feat: re-index from the DB if the Chroma collection is empty
-- [ ] feat: `GET /items/search?q=&scope=` (e.g. "something hot")
-- [ ] feat: `search_items` tool for chat
-- [ ] feat: send similar existing items to `ai-service` when combining; combine still works when Chroma is down
+## Phase 7 – RAG with Qdrant and Ollama
+- [x] #109 docs: ADR-0018 RAG with Qdrant and Ollama (store, embedding model, ports, index, search, similar items)
+- [ ] #110 chore: Qdrant and Ollama in compose
+- [ ] #111 feat: keep a Qdrant index of every item, base items included, rebuilt from the DB when it drifts
+- [ ] #112 feat: index a new item when a combine creates it
+- [ ] #113 feat: `GET /items/search?q=&scope=` (e.g. "something hot")
+- [ ] #114 feat: `search_items` tool for chat
+- [ ] #115 feat: `ai-service` can reuse a similar existing item
+- [ ] #116 feat: combine sends similar items to `ai-service`; combine still works when Qdrant or Ollama is down
 
 ## Phase 8 – MCP server
 - [ ] chore: spike: can an MCP tool read the request's `Authorization` header?
@@ -78,3 +79,4 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - Reset game, a hint system (beyond the chat's labelled guesses), Openverse photos
 - CI
 - `user_recipe` table, personal access tokens or OAuth for MCP clients, gateway, circuit breaker
+- Rate limiting (search and chat; [ADR-0018](adr/0018-rag-qdrant-ollama.md))
