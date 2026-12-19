@@ -26,7 +26,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - our own `QdrantClient` with `checkCompatibility=false` (its version check calls Qdrant when the client is built, with no deadline [9]);
   - compose `depends_on` only orders startup;
   - no health indicators for either: a down store would mark a working service unhealthy.
-- **Timeouts:** Qdrant 2 s per call; Ollama connect 2 s, read 10 s; no retries. `config` builds the `QdrantClient` and `OllamaApi` beans from their connection details, so Testcontainers' `@ServiceConnection` still reaches them [2].
+- **Timeouts:** Qdrant 2 s per call; Ollama connect 2 s, read 10 s; no retries. `config` builds the `QdrantClient` and `OllamaApi` beans from their connection details, so Testcontainers' `@ServiceConnection` still reaches them [2][17].
 - **Index:** one point per item, with id `UUID.nameUUIDFromBytes("item:<id>")`, text `"<name>: <tag1>, <tag2>"` and metadata `itemId` as a String. The collection is named after the model (`items-all-minilm`, 384 dimensions, cosine), so a model change starts a fresh collection. `ItemSearch` (`port.out`) is implemented by `QdrantItemSearch`, the only adapter class with Spring AI vector or Qdrant types; `config` wires the clients.
   - A new item is indexed right after its combine's transaction commits, never inside one ([ADR-0012](0012-sqlite-immediate-transactions.md)); a failure logs a WARN.
   - A reconcile runs once the app is ready, then every 5 min, on one thread. When Qdrant's count differs from the DB's, or the collection is missing, it first embeds a probe text (if Ollama fails, the old collection stays), then drops and recreates the collection and adds every item. That rebuilds a lost store, adds items whose indexing failed and removes points left from a deleted DB.
@@ -60,3 +60,4 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 14. Spring AI v2.1.0, `models/spring-ai-ollama/.../OllamaEmbeddingModel.java`: `initializeModel` unless `PullModelStrategy.NEVER`
 15. Spring AI v2.1.0, `spring-ai-vector-store/.../DefaultVectorStoreObservationConvention.java`: `queryContent` adds `db.vector.query.content`
 16. `spring-boot-dependencies-4.2.0.pom`: `testcontainers.version` 2.0.5
+17. Spring AI v2.1.0, `auto-configurations/models/spring-ai-autoconfigure-model-ollama/.../OllamaConnectionDetails.java` and `spring-ai-spring-boot-testcontainers/.../ollama/OllamaContainerConnectionDetailsFactory.java`
