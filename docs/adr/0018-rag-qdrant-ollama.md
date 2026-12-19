@@ -14,13 +14,13 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - Its quirks, each covered by a test or avoided: point ids must be UUIDs [2]; `Long` metadata is stored as a String [3]; a grouped filter expression is dropped, so it matches everything (spring-ai#7440, open) [4], and we use only single `in`/`nin` filters; its gRPC client has no timeout unless we build it ourselves [2].
 - **Embeddings: Ollama with `all-minilm`** (all-MiniLM-L6-v2: 384 dimensions, English, Apache-2.0) [5], in its own container. Items are generated in English, and the chat already calls tools with English names.
   - Rejected: Spring AI's Transformers model inside the JVM. Its default model downloads from GitHub's `main` branch [6]; its mean pooling runs on DJL's PyTorch engine [6], which downloads libtorch at the first embedding unless a native jar is bundled [7]; and DJL's tokenizer picks its native library by OS and CPU only, with no musl variant, and fails on Alpine [8].
-  - Rejected: `bge-m3` (multilingual, about 1.2 GB): non-English search isn't needed yet.
+  - Rejected: `bge-m3` (multilingual, about 1.2 GB [18]): non-English search isn't needed yet.
 - **Containers and ports** (compose):
   - `qdrant`, pinned to the latest `v1.19.x` patch: Spring AI tests against 1.18.0, and the 1.18 client counts a server more than one minor version away as incompatible (its check only logs a warning) [9].
   - `ollama`, pinned to a fixed tag, with `OLLAMA_KEEP_ALIVE=-1` so the model stays loaded [13].
-  - `ollama-pull`, a one-shot service that pulls `all-minilm` into Ollama's volume once Ollama is healthy; later starts work offline, and nothing depends on it.
+  - `ollama-pull`, a one-shot service that pulls `all-minilm` into Ollama's volume (`/root/.ollama` [19]) once Ollama is healthy, so later starts work offline; nothing depends on it.
   - Host ports on 127.0.0.1 only: 2504 → Qdrant's REST API and dashboard (6333), 2505 → its gRPC (6334), 2506 → Ollama (11434). Qdrant runs without an API key, Ollama's API pulls and runs any model a caller names [10], and a port published without an address is reachable from outside the host [11].
-  - Healthchecks: bash's `/dev/tcp` for Qdrant (its image has no curl or wget [12]), `ollama list` for Ollama.
+  - Healthchecks: bash's `/dev/tcp` for Qdrant (its image has no curl or wget [12]), `ollama list` for Ollama (unverified here; #110 checks both healthchecks).
 - **Qdrant or Ollama down:** the app still starts and serves. Combine generates without similar items (WARN), search answers 503, and the chat's `search_items` returns an error to the model. So:
   - `spring.ai.ollama.init.pull-model-strategy=never` (any other value calls Ollama while the embedding model is created [14]) and Qdrant `initialize-schema=false`;
   - our own `QdrantClient` with `checkCompatibility=false` (its version check calls Qdrant when the client is built, with no deadline [9]);
@@ -61,3 +61,5 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 15. Spring AI v2.1.0, `spring-ai-vector-store/.../DefaultVectorStoreObservationConvention.java`: `queryContent` adds `db.vector.query.content`
 16. `spring-boot-dependencies-4.2.0.pom`: `testcontainers.version` 2.0.5
 17. Spring AI v2.1.0, `auto-configurations/models/spring-ai-autoconfigure-model-ollama/.../OllamaConnectionDetails.java` and `spring-ai-spring-boot-testcontainers/.../ollama/OllamaContainerConnectionDetailsFactory.java`
+18. https://ollama.com/library/bge-m3 (1.2 GB)
+19. Ollama `docs/docker.mdx`: `-v ollama:/root/.ollama`
