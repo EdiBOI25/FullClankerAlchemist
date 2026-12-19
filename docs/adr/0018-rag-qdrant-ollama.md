@@ -22,7 +22,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - Host ports on 127.0.0.1 only: 2504 → Qdrant's REST API and dashboard (6333), 2505 → its gRPC (6334), 2506 → Ollama (11434). Qdrant runs without an API key, Ollama's API pulls and runs any model a caller names [10], and a port published without an address is reachable from outside the host [11].
   - Healthchecks: bash's `/dev/tcp` for Qdrant (its image has no curl or wget [12]), `ollama list` for Ollama (unverified here; #110 checks both healthchecks).
 - **Qdrant or Ollama down:** the app still starts and serves. Combine generates without similar items (WARN), search answers 503, and the chat's `search_items` returns an error to the model. So:
-  - `spring.ai.ollama.init.pull-model-strategy=never` (any other value calls Ollama while the embedding model is created [14]) and Qdrant `initialize-schema=false`;
+  - `spring.ai.ollama.init.pull-model-strategy=never`, already the default but set explicitly (any other value calls Ollama while the embedding model is created [14]), and Qdrant `initialize-schema=false`;
   - our own `QdrantClient` with `checkCompatibility=false` (its version check calls Qdrant when the client is built, with no deadline [9]);
   - compose `depends_on` only orders startup;
   - no health indicators for either: a down store would mark a working service unhealthy.
@@ -57,7 +57,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 11. Docker docs, `manuals/engine/network/port-publishing.md`: "Publishing container ports is insecure by default"
 12. Qdrant v1.19.2 and v1.20.4 `Dockerfile`: runtime image `debian:13-slim` with only ca-certificates, tzdata and libunwind8 added
 13. Ollama `docs/faq.mdx`: `OLLAMA_KEEP_ALIVE`, `-1` keeps models loaded
-14. Spring AI v2.1.0, `models/spring-ai-ollama/.../OllamaEmbeddingModel.java`: `initializeModel` unless `PullModelStrategy.NEVER`
+14. Spring AI v2.1.0, `models/spring-ai-ollama/.../OllamaEmbeddingModel.java`: `initializeModel` unless `PullModelStrategy.NEVER`; `OllamaInitializationProperties.java`: `NEVER` is the default
 15. Spring AI v2.1.0, `spring-ai-vector-store/.../DefaultVectorStoreObservationConvention.java`: `queryContent` adds `db.vector.query.content`
 16. `spring-boot-dependencies-4.2.0.pom`: `testcontainers.version` 2.0.5
 17. Spring AI v2.1.0, `auto-configurations/models/spring-ai-autoconfigure-model-ollama/.../OllamaConnectionDetails.java` and `spring-ai-spring-boot-testcontainers/.../ollama/OllamaContainerConnectionDetailsFactory.java`
