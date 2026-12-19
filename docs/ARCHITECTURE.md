@@ -105,7 +105,7 @@ mcp-server/                   planned
 | `SearchItems`, `SyncItemIndex` | in | application services (RAG phase) |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
-| `ItemSearch` | out | `QdrantItemSearch` (Qdrant through Spring AI's `VectorStore`, embeddings by Ollama) |
+| `ItemSearch` | out | `QdrantItemSearch` (Qdrant through Spring AI's `VectorStore` and the `QdrantClient`, embeddings by Ollama) |
 | `IconProvider` | out | `IconifyIconProvider` |
 | `ChatAssistant` | out | `ChatClientAssistant` (calls the AI provider through Spring AI's `ChatClient`) |
 
