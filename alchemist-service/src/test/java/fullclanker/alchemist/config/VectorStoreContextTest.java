@@ -88,6 +88,13 @@ class VectorStoreContextTest {
 		assertThat(connectorBuilder).isInstanceOf(JdkClientHttpConnectorBuilder.class);
 	}
 
+	@Test
+	void bootsTaskExecutorStays() {
+		assertThat(context.containsBean("applicationTaskExecutor"))
+				.as("MVC async (the chat stream) needs it; any Executor bean makes Boot drop it")
+				.isTrue();
+	}
+
 	private String factoryOf(Class<?> type) {
 		String[] names = context.getBeanNamesForType(type);
 		assertThat(names).hasSize(1);
