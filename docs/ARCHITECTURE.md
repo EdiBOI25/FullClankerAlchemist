@@ -58,7 +58,7 @@ alchemist-service/            hexagonal
     ├── application/          services implementing port.in
     ├── adapter/
     │   ├── in/               REST controllers, their exception handler, GameTools (the chat model's tools)
-    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Qdrant, Iconify)
+    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Qdrant and Ollama, Iconify)
     ├── config/               wiring, security, seeders, SQLite dialect, AI provider checks
     └── AlchemistApplication
 ai-service/                   plain folders
