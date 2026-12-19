@@ -81,7 +81,7 @@ public class HttpItemGenerator implements ItemGenerator {
 
 	/** True when no connection to ai-service could be made: refused, unknown host or connect timeout. */
 	private static boolean isUnreachable(Throwable failure) {
-		// Shortcut: only the JDK client's connect timeout counts as unreachable; keep spring.http.clients.imperative.factory=jdk
+		// Shortcut: only the JDK client's connect timeout counts as unreachable; revisit if spring.http.clients.imperative.factory=jdk goes
 		for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
 			if (cause instanceof ConnectException || cause instanceof UnknownHostException
 					|| cause instanceof HttpConnectTimeoutException) {
