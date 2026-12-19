@@ -8,17 +8,18 @@ Microservices, why: [ADR-0010](adr/0010-microservices.md). `alchemist-service` i
 
 | Service | Contains | Calls |
 |---|---|---|
-| `alchemist-service` | game, users, security, REST, chat, SQLite DB | `ai-service`, `chroma`, Iconify, AI provider (chat) |
+| `alchemist-service` | game, users, security, REST, chat, SQLite DB | `ai-service`, `qdrant`, `ollama`, Iconify, AI provider (chat) |
 | `ai-service` | item generation (`POST /generate`), internal only | AI provider |
 | `mcp-server` | MCP tools for AI clients | `alchemist-service` REST, forwarding the `Authorization` header |
-| `chroma` | vector store (stock image) | – |
+| `qdrant` | vector store (stock image) | – |
+| `ollama` | embedding model `all-minilm` (stock image; `ollama-pull` fetches the model once) | – |
 | `zipkin` | trace viewer (stock image) | – |
 
 ```
 MCP client ──► mcp-server ──► alchemist-service ──► ai-service ──► Gemini / Anthropic
 Postman ─────────────────────►   │  │  │  │
                                  │  │  │  └──► Gemini / Anthropic (chat)
-                                 │  │  └──► chroma
+                                 │  │  └──► ollama (embeddings), qdrant (vectors)
                                  │  └──► Iconify
                                  └──► SQLite (volume)
 alchemist-service, ai-service, mcp-server ──► zipkin (traces)
@@ -34,8 +35,10 @@ Observability and resilience: [ADR-0010](adr/0010-microservices.md).
 | 2501 | `ai-service` | no, internal (`alchemist-service` calls it on 2501) |
 | 2502 | `mcp-server` | yes |
 | 2503 | Zipkin UI | yes, mapped to its internal 9411 |
-| 2504 | Chroma | only for debugging, mapped to its internal 8000 |
-| 2505–2509 | spare | |
+| 2504 | Qdrant REST API and dashboard | on 127.0.0.1 only, mapped to its internal 6333 |
+| 2505 | Qdrant gRPC | on 127.0.0.1 only, mapped to its internal 6334 (for IntelliJ runs) |
+| 2506 | Ollama | on 127.0.0.1 only, mapped to its internal 11434 (for IntelliJ runs) |
+| 2507–2509 | spare | |
 
 ## Folder structure
 
@@ -55,7 +58,7 @@ alchemist-service/            hexagonal
     ├── application/          services implementing port.in
     ├── adapter/
     │   ├── in/               REST controllers, their exception handler, GameTools (the chat model's tools)
-    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Chroma, Iconify)
+    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Qdrant and Ollama, Iconify)
     ├── config/               wiring, security, seeders, SQLite dialect, AI provider checks
     └── AlchemistApplication
 ai-service/                   plain folders
@@ -82,13 +85,13 @@ mcp-server/                   planned
 |---|---|---|---|
 | Domain | `domain` | entities (`model`), DTO records (`dto`), exceptions (`exception`), ports (`port.in`, `port.out`) | nothing |
 | Application | `application` | services implementing `port.in` | `domain`; another service only through its `port.in` |
-| Adapters | `adapter.in`, `adapter.out` | REST, chat / ai-service, AI provider (chat), Chroma, Iconify | `application`, `domain` |
+| Adapters | `adapter.in`, `adapter.out` | REST, chat / ai-service, AI provider (chat), Qdrant and Ollama, Iconify | `application`, `domain` |
 | Config | `config` | wiring, security | everything |
 
 **Dependency rule:** `adapter → application → domain`. `domain` never imports `application` or `adapter`. `application` knows nothing about HTTP, chat or MCP.
 
 - **in** = the outside calls the service (Postman, chat, `mcp-server`); another service may call a `port.in` too.
-- **out** = the service calls the outside (DB, `ai-service`, AI provider (chat), Chroma, Iconify).
+- **out** = the service calls the outside (DB, `ai-service`, AI provider (chat), Qdrant and Ollama, Iconify).
 
 | Port | Direction | Implemented by |
 |---|---|---|
@@ -99,9 +102,10 @@ mcp-server/                   planned
 | `CreateUser`, `FindUserId` | in | `UserService` |
 | `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
 | `SendChatMessage` | in | `ChatService` |
+| `SearchItems`, `SyncItemIndex` | in | application services (RAG phase) |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
-| `ItemSearch` | out | `ChromaItemSearch` |
+| `ItemSearch` | out | `QdrantItemSearch` (Qdrant through Spring AI's `VectorStore` and the `QdrantClient`, embeddings by Ollama) |
 | `IconProvider` | out | `IconifyIconProvider` |
 | `ChatAssistant` | out | `ChatClientAssistant` (calls the AI provider through Spring AI's `ChatClient`) |
 
@@ -126,7 +130,7 @@ SQLite file owned by `alchemist-service`, see [ADR-0001](adr/0001-sqlite-databas
 - `scope=mine` recipes: both inputs and the result are in the user's collection.
 - Every transaction starts with `BEGIN IMMEDIATE`, so concurrent writers queue (up to 3 s) instead of failing at once with `SQLITE_BUSY` ([ADR-0012](adr/0012-sqlite-immediate-transactions.md)).
 
-**Vector store** (`chroma` container, details in the RAG phase ADR): one entry per item, text `"name: tag1, tag2"`, metadata `itemId`. Re-indexed from the DB if the collection is empty. `scope=mine` keeps only the user's items.
+**Vector store** (`qdrant` container, embeddings by `ollama` with `all-minilm`): one point per item, id `UUID.nameUUIDFromBytes("item:<id>")`, text `"name: tag1, tag2"`, metadata `itemId` as a String, in a collection named after the model (`items-all-minilm`). A new item is indexed after its combine commits; a reconcile at startup and every 5 min rebuilds the collection from the DB when the counts differ. `scope=mine` searches filter on the user's item ids. Details: [ADR-0018](adr/0018-rag-qdrant-ollama.md).
 
 ## Combine flow
 
@@ -139,8 +143,9 @@ CombineController (adapter.in)
       1. both items in the user's collection? else error
       2. order the pair (a ≤ b)
       3. RecipeRepository: pair known? → go to 7
-      4. ItemSearch: find similar existing items       port.out → chroma
-      5. ItemGenerator: ask for the result             port.out → ai-service → AI provider
+      4. ItemSearch: find similar existing items       port.out → ollama, qdrant
+      5. ItemGenerator: ask for the result,            port.out → ai-service → AI provider
+         sending the similar items' names
          (ai-service validates name, emoji and tags with Bean Validation and retries once on a failure or an invalid result;
           alchemist-service validates the reply again; unreachable → retry once; other failures → 502)
       6. in one transaction, after the AI call: pair saved meanwhile? → go to 7;
@@ -148,15 +153,17 @@ CombineController (adapter.in)
          save the recipe (discovered_by)
       7. add the result to the user's collection,
          return it with newForUser and firstDiscovery
+      8. after the transaction: index a newly created item   port.out → ollama, qdrant
 ```
 
-Users arrive in the accounts phase (until then the collection is every item), step 4 in the RAG phase and icons in the last phase. Fallbacks: `ai-service` down → known pairs still work, new pairs return 503; Chroma down → step 4 is skipped; Iconify down → emoji. Why generate once: [ADR-0003](adr/0003-generate-combinations-once.md).
+Users arrive in the accounts phase (until then the collection is every item), steps 4 and 8 in the RAG phase and icons in the last phase. Fallbacks: `ai-service` down → known pairs still work, new pairs return 503; Qdrant or Ollama down → steps 4 and 8 are skipped (the reconcile indexes the item later); Iconify down → emoji. Why generate once: [ADR-0003](adr/0003-generate-combinations-once.md).
 
 ## Chat and MCP
 
 - `POST /chat {message, tone}` → `ChatController` (adapter.in) → `SendChatMessage` → `ChatService` (application) → `ChatAssistant` → `ChatClientAssistant` (adapter.out): one `ChatClient` call with `GameTools` (which call `port.in`; `config` hands them over as tool callbacks) and a `ChatTurn` in the tool context (the user, the call limits, the combine results). The tone and the username go into the system prompt; replies are capped at 500 tokens; a model failure → 502. Details: [ADR-0014](adr/0014-chat.md), [ADR-0016](adr/0016-chat-model-through-ports.md).
 - Streaming: with `Accept: text/event-stream`, the same path runs through `SendChatMessage.stream` → `ChatAssistant.stream` (Spring AI's streamed call) and answers with server-sent events: `token`s, a `status` per accepted tool call (reported through the `ChatTurn`), `combined`, then `done`, or `error` on a failure. Details: [ADR-0017](adr/0017-chat-streaming.md).
 - Memory: each user's last 20 messages live in `chat_message`. `ChatService` reads and saves them through `FindChatHistory` and `RememberChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages through `ForgetChat`; `ChatController` lets one chat request per user run at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
+- Search by meaning: `GET /items/search` and the chat's `search_items` tool → `SearchItems` → `ItemSearch` (Ollama embeds the query, Qdrant finds the nearest items). Details: [ADR-0018](adr/0018-rag-qdrant-ollama.md).
 - `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
 
 ## Prompts

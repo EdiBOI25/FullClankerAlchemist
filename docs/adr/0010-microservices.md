@@ -1,6 +1,6 @@
 # 10. Microservices
 
-**Status:** Accepted (supersedes [ADR-0005](0005-shared-tools-chat-mcp.md))
+**Status:** Accepted (supersedes [ADR-0005](0005-shared-tools-chat-mcp.md)); its `chroma` container is replaced by `qdrant` and `ollama` in [ADR-0018](0018-rag-qdrant-ollama.md)
 
 ## Context
 The teacher requires a microservices-based architecture (mark 5), Docker with a `compose.yaml` running several containers (mark 6) and an MCP server (mark 10), and asked for observability and resilience. Until now the project is one Spring Boot app.
