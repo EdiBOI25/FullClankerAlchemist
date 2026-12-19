@@ -55,7 +55,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
 9. qdrant java-client v1.18.0, `QdrantGrpcClient.java`: `build()` checks versions when `checkCompatibility` is on, and a server is compatible only if the "minor version difference" is at most 1; Spring AI v2.1.0 `QdrantImage.java` (`qdrant/qdrant:v1.18.0`) and root `pom.xml` (`qdrant.version` 1.18.0)
 10. Ollama `docs/api.md`, "Pull a Model" (`POST /api/pull`)
 11. Docker docs, `manuals/engine/network/port-publishing.md`: "Publishing container ports is insecure by default"
-12. Qdrant v1.20.4 `Dockerfile`: runtime image `debian:13-slim` with only ca-certificates, tzdata and libunwind8 added (the pinned 1.19 image is checked in its own issue)
+12. Qdrant v1.19.2 and v1.20.4 `Dockerfile`: runtime image `debian:13-slim` with only ca-certificates, tzdata and libunwind8 added
 13. Ollama `docs/faq.mdx`: `OLLAMA_KEEP_ALIVE`, `-1` keeps models loaded
 14. Spring AI v2.1.0, `models/spring-ai-ollama/.../OllamaEmbeddingModel.java`: `initializeModel` unless `PullModelStrategy.NEVER`
 15. Spring AI v2.1.0, `spring-ai-vector-store/.../DefaultVectorStoreObservationConvention.java`: `queryContent` adds `db.vector.query.content`
