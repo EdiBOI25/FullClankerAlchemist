@@ -16,7 +16,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - Rejected: Spring AI's Transformers model inside the JVM. Its default model downloads from GitHub's `main` branch [6]; its mean pooling runs on DJL's PyTorch engine [6], which downloads libtorch at the first embedding unless a native jar is bundled [7]; and DJL's tokenizer picks its native library by OS and CPU only, with no musl variant, and fails on Alpine [8].
   - Rejected: `bge-m3` (multilingual, about 1.2 GB): non-English search isn't needed yet.
 - **Containers and ports** (compose):
-  - `qdrant`, pinned to the latest `v1.19.x` patch: Spring AI tests against 1.18.0, and the 1.18 client supports servers at most one minor version away [9].
+  - `qdrant`, pinned to the latest `v1.19.x` patch: Spring AI tests against 1.18.0, and the 1.18 client counts a server more than one minor version away as incompatible (its check only logs a warning) [9].
   - `ollama`, pinned to a fixed tag, with `OLLAMA_KEEP_ALIVE=-1` so the model stays loaded [13].
   - `ollama-pull`, a one-shot service that pulls `all-minilm` into Ollama's volume once Ollama is healthy; later starts work offline, and nothing depends on it.
   - Host ports on 127.0.0.1 only: 2504 → Qdrant's REST API and dashboard (6333), 2505 → its gRPC (6334), 2506 → Ollama (11434). Qdrant runs without an API key, Ollama's API pulls and runs any model a caller names [10], and a port published without an address is reachable from outside the host [11].
