@@ -7,7 +7,7 @@
 | Docker, from anywhere | `docker logs -f fullclanker-alchemist-alchemist-service-1` (container names: `docker ps`) |
 | IntelliJ or `spring-boot:run` | the Run window or the terminal |
 
-`docker compose logs` takes service names (`alchemist-service`, `ai-service`, `zipkin`). Add `--tail 100` or `--since 10m` to limit the output.
+`docker compose logs` takes service names (`alchemist-service`, `ai-service`, `zipkin`, `qdrant`, `ollama`, `ollama-pull`). Add `--tail 100` or `--since 10m` to limit the output.
 
 ## Reading a line
 ```

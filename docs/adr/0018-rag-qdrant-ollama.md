@@ -20,7 +20,7 @@ Versions: Spring AI 2.1.0, Spring Boot 4.2.0 (which manages Testcontainers 2.0.5
   - `ollama`, pinned to a fixed tag, with `OLLAMA_KEEP_ALIVE=-1` so the model stays loaded [13].
   - `ollama-pull`, a one-shot service that pulls `all-minilm` into Ollama's volume (`/root/.ollama` [19]) once Ollama is healthy, so later starts work offline; nothing depends on it.
   - Host ports on 127.0.0.1 only: 2504 → Qdrant's REST API and dashboard (6333), 2505 → its gRPC (6334), 2506 → Ollama (11434). Qdrant runs without an API key, Ollama's API pulls and runs any model a caller names [10], and a port published without an address is reachable from outside the host [11].
-  - Healthchecks: bash's `/dev/tcp` for Qdrant (its image has no curl or wget [12]), `ollama list` for Ollama (unverified here; #110 checks both healthchecks).
+  - Healthchecks: bash's `/dev/tcp` for Qdrant (its image has no curl or wget [12]), `ollama list` for Ollama (both checked by hand in #110).
 - **Qdrant or Ollama down:** the app still starts and serves. Combine generates without similar items (WARN), search answers 503, and the chat's `search_items` returns an error to the model. So:
   - `spring.ai.ollama.init.pull-model-strategy=never`, already the default but set explicitly (any other value calls Ollama while the embedding model is created [14]), and Qdrant `initialize-schema=false`;
   - our own `QdrantClient` with `checkCompatibility=false` (its version check calls Qdrant when the client is built, with no deadline [9]);

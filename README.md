@@ -18,6 +18,8 @@ cp .env.example .env    # set AI_PROVIDER and its API key (ADMIN_USERNAME and AD
 docker compose up -d --build
 ```
 
+This starts both services, Zipkin, Qdrant (the vector store; dashboard at http://localhost:2504/dashboard) and Ollama (the embedding model, `all-minilm`). The first start downloads the model (about 45 MB); later starts reuse it. Running the services from IntelliJ instead? Start only the vector store and the model with `docker compose up -d qdrant ollama ollama-pull`.
+
 Every endpoint except sign-up, login, logout and `/actuator/health` needs a login. Sign up, log in (curl keeps the session cookie in `cookies.txt`), list the four base elements, combine two, ask the game master, make it forget the chat, and log out (on Windows, use Git Bash or WSL):
 
 ```bash
