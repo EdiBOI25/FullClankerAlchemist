@@ -56,7 +56,7 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 
 ## Phase 7 – RAG with Qdrant and Ollama
 - [x] #109 docs: ADR-0018 RAG with Qdrant and Ollama (store, embedding model, ports, index, search, similar items)
-- [ ] #110 chore: Qdrant and Ollama in compose
+- [x] #110 chore: Qdrant and Ollama in compose
 - [x] #111 feat: keep a Qdrant index of every item, base items included, rebuilt from the DB when it drifts
 - [x] #112 feat: index a new item when a combine creates it
 - [ ] #113 feat: `GET /items/search?q=&scope=` (e.g. "something hot")
