@@ -26,7 +26,7 @@
 - [x] API keys come from environment variables, never committed
 - [x] Data survives app restarts
 - [x] AI result is validated before saving (name, emoji, tags); invalid or failed -> retry once, then error
-- [ ] Vector store can be rebuilt from the DB if it is lost
+- [x] Vector store can be rebuilt from the DB if it is lost
 - [ ] Every input is validated where it enters a service: REST requests, AI results, calls between services, entities
 - [ ] Every behaviour is tested, failure paths included; AI generation and chat are tested with a mocked model, live, and judged by an AI evaluator
 - [x] Observability: health and metrics in every service, one trace per request across services (Zipkin), trace id in the logs

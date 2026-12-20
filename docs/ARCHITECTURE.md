@@ -58,8 +58,8 @@ alchemist-service/            hexagonal
     ├── application/          services implementing port.in
     ├── adapter/
     │   ├── in/               REST controllers, their exception handler, GameTools (the chat model's tools)
-    │   └── out/              port.out implementations for outside services (ai-service, the chat model; planned: Qdrant and Ollama, Iconify)
-    ├── config/               wiring, security, seeders, SQLite dialect, AI provider checks
+    │   └── out/              port.out implementations for outside services (ai-service, the chat model, Qdrant and Ollama; planned: Iconify)
+    ├── config/               wiring, security, seeders, the item index scheduler, SQLite dialect, AI provider checks
     └── AlchemistApplication
 ai-service/                   plain folders
 ├── Dockerfile, pom.xml
@@ -102,7 +102,8 @@ mcp-server/                   planned
 | `CreateUser`, `FindUserId` | in | `UserService` |
 | `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
 | `SendChatMessage` | in | `ChatService` |
-| `SearchItems`, `SyncItemIndex` | in | application services (RAG phase) |
+| `SyncItemIndex` | in | `ItemIndexService` |
+| `SearchItems` | in | application service (RAG phase) |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
 | `ItemSearch` | out | `QdrantItemSearch` (Qdrant through Spring AI's `VectorStore` and the `QdrantClient`, embeddings by Ollama) |
