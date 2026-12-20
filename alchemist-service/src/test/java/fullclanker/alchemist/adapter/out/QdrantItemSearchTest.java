@@ -118,6 +118,13 @@ class QdrantItemSearchTest {
 	}
 
 	@Test
+	void addToAMissingCollectionIsUnavailable() {
+		assertThatThrownBy(() -> search(FakeEmbeddingModel.working()).add(List.of(item(1, "fire", "hot"))))
+				.isInstanceOf(ItemSearchUnavailableException.class)
+				.hasMessageContaining("NOT_FOUND");
+	}
+
+	@Test
 	void qdrantDownIsUnavailable() throws IOException {
 		try (QdrantClient down = clientAt(closedPort(), Duration.ofSeconds(2))) {
 			assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
