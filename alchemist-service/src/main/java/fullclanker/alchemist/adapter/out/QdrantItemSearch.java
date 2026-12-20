@@ -43,7 +43,7 @@ public class QdrantItemSearch implements ItemSearch {
 
 	@Override
 	public void add(List<ItemDto> items) {
-		call(() -> {
+		unavailableOnFailure(() -> {
 			store.add(items.stream().map(QdrantItemSearch::toDocument).toList());
 			return null;
 		});
@@ -51,14 +51,14 @@ public class QdrantItemSearch implements ItemSearch {
 
 	@Override
 	public OptionalLong count() {
-		return call(() -> qdrant.collectionExistsAsync(collection).get()
+		return unavailableOnFailure(() -> qdrant.collectionExistsAsync(collection).get()
 				? OptionalLong.of(qdrant.countAsync(collection, null, true, null).get())
 				: OptionalLong.empty());
 	}
 
 	@Override
 	public void recreate() {
-		call(() -> {
+		unavailableOnFailure(() -> {
 			if (qdrant.collectionExistsAsync(collection).get()) {
 				qdrant.deleteCollectionAsync(collection).get();
 			}
@@ -69,7 +69,7 @@ public class QdrantItemSearch implements ItemSearch {
 
 	@Override
 	public void checkEmbeddings() {
-		float[] probe = call(() -> embeddings.embed("probe"));
+		float[] probe = unavailableOnFailure(() -> embeddings.embed("probe"));
 		if (probe.length != dimensions) {
 			throw new ItemSearchUnavailableException(
 					"Embedding model returns %d dimensions, the collection expects %d".formatted(probe.length, dimensions));
@@ -86,7 +86,7 @@ public class QdrantItemSearch implements ItemSearch {
 	}
 
 	/** Runs a Qdrant or Ollama call; any failure becomes ItemSearchUnavailableException. */
-	private static <T> T call(Callable<T> action) {
+	private static <T> T unavailableOnFailure(Callable<T> action) {
 		try {
 			return action.call();
 		} catch (Exception e) {
