@@ -157,7 +157,7 @@ class CombineIndexTest {
 		Item a = items.findByNameIgnoreCase(nameA).orElseThrow();
 		Item b = items.findByNameIgnoreCase(nameB).orElseThrow();
 		Item created = items.save(new Item(result, "🌪️", Set.of(), other));
-		recipes.save(a.getId() <= b.getId() ? new Recipe(a, b, created, other) : new Recipe(b, a, created, other));
+		recipes.save(new Recipe(a, b, created, other));
 	}
 
 	/** Every list passed to {@code ItemSearch.add}, in call order. */
