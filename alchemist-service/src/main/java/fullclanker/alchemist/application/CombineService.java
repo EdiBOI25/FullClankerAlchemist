@@ -4,6 +4,7 @@ import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;
@@ -11,13 +12,17 @@ import fullclanker.alchemist.domain.model.User;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
+import fullclanker.alchemist.domain.port.out.ItemSearch;
 import fullclanker.alchemist.domain.port.out.RecipeRepository;
 import fullclanker.alchemist.domain.port.out.TagRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -26,22 +31,27 @@ import java.util.stream.Collectors;
 @Service
 public class CombineService implements CombineItems {
 
+	private static final Logger log = LoggerFactory.getLogger(CombineService.class);
+
 	private final ItemRepository items;
 	private final TagRepository tags;
 	private final RecipeRepository recipes;
 	private final UserRepository users;
 	private final UserItemRepository userItems;
 	private final ItemGenerator generator;
+	private final ItemSearch itemSearch;
 	private final TransactionTemplate transactions;
 
 	public CombineService(ItemRepository items, TagRepository tags, RecipeRepository recipes, UserRepository users,
-			UserItemRepository userItems, ItemGenerator generator, TransactionTemplate transactions) {
+			UserItemRepository userItems, ItemGenerator generator, ItemSearch itemSearch,
+			TransactionTemplate transactions) {
 		this.items = items;
 		this.tags = tags;
 		this.recipes = recipes;
 		this.users = users;
 		this.userItems = userItems;
 		this.generator = generator;
+		this.itemSearch = itemSearch;
 		this.transactions = transactions;
 	}
 
@@ -78,7 +88,7 @@ public class CombineService implements CombineItems {
 
 	private CombineResult generate(User user, Item left, Item right) {
 		GeneratedItem generated = generator.generate(left.getName(), right.getName());
-		return transactions.execute(status -> {
+		CombineResult combined = transactions.execute(status -> {
 			Optional<Recipe> existingRecipe = recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId());
 			if (existingRecipe.isPresent()) {
 				Item known = existingRecipe.get().getResult();
@@ -95,6 +105,14 @@ public class CombineService implements CombineItems {
 			boolean newForUser = userItems.addIfMissing(user, result) == 1;
 			return new CombineResult(ItemDto.from(result), newForUser, existingItem.isEmpty());
 		});
+		if (combined.firstDiscovery()) {
+			try {
+				itemSearch.add(List.of(combined.item()));
+			} catch (ItemSearchUnavailableException e) {
+				log.warn("New item {} not indexed: {}", combined.item().name(), e.getMessage());
+			}
+		}
+		return combined;
 	}
 
 	private Item create(String name, GeneratedItem generated, User discoverer) {
