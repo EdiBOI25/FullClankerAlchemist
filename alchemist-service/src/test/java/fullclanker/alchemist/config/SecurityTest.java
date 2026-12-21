@@ -63,7 +63,7 @@ class SecurityTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"/items", "/recipes"})
+	@ValueSource(strings = {"/items", "/items/search?q=hot", "/recipes"})
 	void readingWithoutCredentialsIsUnauthorized(String path) throws Exception {
 		assertUnauthorized(send(request(path)));
 	}
