@@ -20,7 +20,7 @@ class OllamaImageTagTest {
 				.filteredOn(line -> line.startsWith("image: ollama/ollama:"))
 				.as("the ollama and ollama-pull services")
 				.hasSize(2)
-				.containsOnly("image: " + ItemSearchQualityTest.OLLAMA_IMAGE);
+				.containsOnly("image: " + OllamaTestContainer.IMAGE);
 	}
 
 }

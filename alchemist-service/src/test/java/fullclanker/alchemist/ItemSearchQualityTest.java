@@ -1,6 +1,5 @@
 package fullclanker.alchemist;
 
-import com.github.dockerjava.api.model.Image;
 import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.dto.ItemMatch;
 import fullclanker.alchemist.domain.model.Item;
@@ -20,13 +19,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.annotation.DirtiesContext;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.ollama.OllamaContainer;
 import org.testcontainers.qdrant.QdrantContainer;
-import org.testcontainers.utility.DockerImageName;
 
-import java.io.IOException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -50,18 +45,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DirtiesContext
 class ItemSearchQualityTest {
 
-	/** Same tag as compose.yaml's ollama service. */
-	static final String OLLAMA_IMAGE = "ollama/ollama:0.40.24";
-
-	/** The Ollama image with all-minilm pulled, committed after the first run. */
-	private static final String OLLAMA_WITH_MODEL_IMAGE =
-			"fullclanker-ollama-all-minilm:" + DockerImageName.parse(OLLAMA_IMAGE).getVersionPart();
-
 	@ServiceConnection
 	static final QdrantContainer QDRANT = QdrantTestContainer.QDRANT;
 
 	@ServiceConnection
-	static final OllamaContainer OLLAMA = startOllama();
+	static final OllamaContainer OLLAMA = OllamaTestContainer.OLLAMA;
 
 	/** Name, emoji and tags of the items seeded next to the 4 base items. */
 	private static final List<List<String>> SEEDED = List.of(
@@ -206,38 +194,6 @@ class ItemSearchQualityTest {
 			normB += b[i] * b[i];
 		}
 		return dot / Math.sqrt(normA * normB);
-	}
-
-	/** Ollama with all-minilm; the first run pulls the model and commits the container to a local image. */
-	private static OllamaContainer startOllama() {
-		List<Image> cached = DockerClientFactory.lazyClient().listImagesCmd()
-				.withReferenceFilter(OLLAMA_WITH_MODEL_IMAGE).exec();
-		if (!cached.isEmpty()) {
-			OllamaContainer container = cpuOnly(new OllamaContainer(
-					DockerImageName.parse(OLLAMA_WITH_MODEL_IMAGE).asCompatibleSubstituteFor("ollama/ollama")));
-			container.start();
-			return container;
-		}
-		OllamaContainer container = cpuOnly(new OllamaContainer(OLLAMA_IMAGE));
-		container.start();
-		try {
-			ExecResult pull = container.execInContainer("ollama", "pull", "all-minilm");
-			if (pull.getExitCode() != 0) {
-				throw new IllegalStateException("ollama pull all-minilm failed: " + pull.getStderr());
-			}
-		} catch (IOException | InterruptedException e) {
-			throw new IllegalStateException("ollama pull all-minilm failed", e);
-		}
-		container.commitToImage(OLLAMA_WITH_MODEL_IMAGE);
-		return container;
-	}
-
-	/**
-	 * Drops the GPU request OllamaContainer adds when Docker lists an nvidia runtime, which fails to start without a GPU
-	 * (e.g. Docker Desktop on WSL); runs after it, so it wins. Compose's ollama runs on the CPU too.
-	 */
-	private static OllamaContainer cpuOnly(OllamaContainer container) {
-		return container.withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withDeviceRequests(List.of()));
 	}
 
 }

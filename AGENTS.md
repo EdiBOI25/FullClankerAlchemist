@@ -9,7 +9,7 @@ Stack: Java 21, Spring Boot 4.2, Spring AI 2.1 (Gemini or Anthropic), SQLite via
 
 ## Commands
 - Build and test (all modules, from the repo root): `./mvnw verify` (Windows: `mvnw.cmd verify`). Needs Docker running; the first run pulls the Qdrant and Testcontainers images.
-- Live AI tests: `LIVE_TESTS=true ./mvnw verify`, with the `AI_PROVIDER`'s key set. Makes about 45 real, possibly paid API calls, so ask before running.
+- Live AI tests: `LIVE_TESTS=true ./mvnw verify`, with the `AI_PROVIDER`'s key set. Makes about 50 real, possibly paid API calls, so ask before running. The first run also pulls the Ollama image (about 8.6 GB) and `all-minilm`.
 - Search-quality tests: `OLLAMA_TESTS=true ./mvnw verify`. Free, no API key: they run `all-minilm` in an Ollama container (the first run pulls the Ollama image and the model) and set `search.min-score` and `search.similar-min-score`.
 - Run: IntelliJ's run button on `AlchemistApplication` / `AiApplication`, or `./mvnw -pl alchemist-service spring-boot:run` (same with `ai-service`). Combining a new pair needs `ai-service` running. Start the vector store and the embedding model for these runs with `docker compose up -d qdrant ollama ollama-pull`.
 - Run everything in Docker (both services, Zipkin, Qdrant and Ollama): `docker compose up -d --build`. Logs: [docs/LOGS.md](docs/LOGS.md). Qdrant's dashboard: http://localhost:2504/dashboard.

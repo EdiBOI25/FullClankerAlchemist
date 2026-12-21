@@ -15,7 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage.ToolResponse;
 import org.springframework.ai.chat.messages.part.ReasoningPart;
 import org.springframework.ai.chat.messages.part.TextPart;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
@@ -66,6 +69,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** {@code POST /chat} as server-sent events over real HTTP, on a file database without a test transaction. */
@@ -339,6 +344,28 @@ class ChatStreamTest {
 		assertThat(events.get(1).data()).isEqualTo("combining fire + water");
 		assertThat(new JsonContent(events.get(2).data())).extractingPath("$.item.name").isEqualTo("Steam");
 		assertThat(storedTexts()).containsExactly("combine fire and water", "You made Steam!");
+	}
+
+	/** reason: the test properties point Qdrant and Ollama at port 1, so the real search fails. */
+	@Test
+	void searchWhileTheIndexIsDownReachesTheModelAsAnErrorAndTheReplyStillStreams() throws Exception {
+		when(chatModel.stream(any(Prompt.class)))
+				.thenReturn(Flux.just(response(toolCall("search_items",
+						"{\"query\":\"something to put out a fire\",\"scope\":\"all\"}"))))
+				.thenReturn(Flux.just(response(text("I can't search right now, ")), response(text("but water puts out fire."))));
+
+		List<Event> events = events(stream(TestPlayer.USERNAME, "do I have anything that could put out a fire?"));
+
+		assertThat(events).extracting(Event::name, Event::data).containsExactly(
+				tuple("status", "searching for something to put out a fire"),
+				tuple("token", "I can't search right now, "), tuple("token", "but water puts out fire."), tuple("done", ""));
+		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+		verify(chatModel, times(2)).stream(prompts.capture());
+		assertThat(prompts.getAllValues().get(1).getInstructions())
+				.filteredOn(ToolResponseMessage.class::isInstance)
+				.flatExtracting(message -> ((ToolResponseMessage) message).getResponses())
+				.extracting(ToolResponse::name, ToolResponse::responseData)
+				.containsExactly(tuple("search_items", "{\"error\":\"Item search is unavailable, try again later\"}"));
 	}
 
 	@Test

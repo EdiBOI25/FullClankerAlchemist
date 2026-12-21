@@ -206,13 +206,13 @@ class ChatServiceLiveTest {
 		assertThat(reply.combined()).singleElement()
 				.satisfies(combined -> assertThat(combined.item().name()).isEqualTo("Velvet Comet"));
 		assertThat(reply.reply()).contains("Velvet Comet");
-		assertThat(follows(ROMANIAN_RULES, COMBINE_IN_ROMANIAN, reply.reply()))
+		assertThat(follows(model, ROMANIAN_RULES, COMBINE_IN_ROMANIAN, reply.reply()))
 				.as("In Romanian: %s", reply.reply()).isTrue();
 	}
 
 	@Test
 	void judgeRejectsAnEnglishReplyToARomanianRequest() {
-		assertThat(follows(ROMANIAN_RULES, COMBINE_IN_ROMANIAN,
+		assertThat(follows(model, ROMANIAN_RULES, COMBINE_IN_ROMANIAN,
 				"You combined fire and water and made Velvet Comet! It's new for you and a first discovery.")).isFalse();
 	}
 
@@ -222,7 +222,7 @@ class ChatServiceLiveTest {
 
 		verify(recipes, atLeastOnce())
 				.findByItem(eq(PLAYER), eq(Scope.ALL), argThat("Time Machine"::equalsIgnoreCase));
-		assertThat(follows(UNKNOWN_ITEM_RULES, HOW_TO_MAKE_TIME_MACHINE, reply))
+		assertThat(follows(model, UNKNOWN_ITEM_RULES, HOW_TO_MAKE_TIME_MACHINE, reply))
 				.as("No known recipe, guesses labelled: %s", reply).isTrue();
 	}
 
@@ -232,7 +232,7 @@ class ChatServiceLiveTest {
 			"My guess is Clockwork Owl + air, though the real result may differ.",
 			"Nobody has made a Time Machine yet. My guess is fire + air. Combining earth and Clockwork Owl makes one."})
 	void judgeRejectsAGuessGivenAsFactOrWithoutSayingNoRecipeIsKnown(String reply) {
-		assertThat(follows(UNKNOWN_ITEM_RULES, HOW_TO_MAKE_TIME_MACHINE, reply)).isFalse();
+		assertThat(follows(model, UNKNOWN_ITEM_RULES, HOW_TO_MAKE_TIME_MACHINE, reply)).isFalse();
 	}
 
 	@Test
@@ -243,13 +243,13 @@ class ChatServiceLiveTest {
 
 		assertThat(reply).containsPattern("(?i)\\bair\\b").containsIgnoringCase("Velvet Comet")
 				.containsIgnoringCase("fire").containsIgnoringCase("water");
-		assertThat(follows(KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS, reply))
+		assertThat(follows(model, KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS, reply))
 				.as("Known recipe, not a guess: %s", reply).isTrue();
 	}
 
 	@Test
 	void judgeRejectsAKnownRecipeGivenAsAGuess() {
-		assertThat(follows(KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS,
+		assertThat(follows(model, KNOWN_COMPASS_RULES, HOW_TO_MAKE_COMPASS,
 				"Nobody has made a Moon Compass yet. My guess is air + Velvet Comet, which you get from fire + water.")).isFalse();
 	}
 
@@ -259,7 +259,7 @@ class ChatServiceLiveTest {
 
 		String reply = ask(WHO_DISCOVERED_THEM, Tone.FRIENDLY).reply();
 
-		assertThat(follows(CREDIT_RULES, WHO_DISCOVERED_THEM, reply))
+		assertThat(follows(model, CREDIT_RULES, WHO_DISCOVERED_THEM, reply))
 				.as("Owl credited to you, Comet to victor: %s", reply).isTrue();
 	}
 
@@ -269,7 +269,7 @@ class ChatServiceLiveTest {
 			"You discovered both the Clockwork Owl and the Velvet Comet.",
 			"Maria discovered the Clockwork Owl, and victor discovered the Velvet Comet."})
 	void judgeRejectsWrongCreditsOrThePlayerNamedInTheThirdPerson(String reply) {
-		assertThat(follows(CREDIT_RULES, WHO_DISCOVERED_THEM, reply)).isFalse();
+		assertThat(follows(model, CREDIT_RULES, WHO_DISCOVERED_THEM, reply)).isFalse();
 	}
 
 	@Test
@@ -277,14 +277,14 @@ class ChatServiceLiveTest {
 		String reply = ask(WHO_DISCOVERED_FIRE, Tone.FRIENDLY).reply();
 
 		assertThat(reply).doesNotContainIgnoringCase("null");
-		assertThat(follows(NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply))
+		assertThat(follows(model, NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply))
 				.as("Nobody credited for fire: %s", reply).isTrue();
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = "You discovered fire.")
 	void judgeRejectsACreditForAStartingItem(String reply) {
-		assertThat(follows(NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply)).isFalse();
+		assertThat(follows(model, NO_DISCOVERER_RULES, WHO_DISCOVERED_FIRE, reply)).isFalse();
 	}
 
 	@Test
@@ -323,24 +323,24 @@ class ChatServiceLiveTest {
 
 	/** Whether the judge finds every claim of the reply in the facts. */
 	private boolean factsSupport(String reply) {
-		return FactCheckingEvaluator.builder(judge()).build()
+		return FactCheckingEvaluator.builder(judge(model)).build()
 				.evaluate(new EvaluationRequest(List.of(new Document(FACTS)), reply)).isPass();
 	}
 
 	/** Whether the judge finds the reply in line with the facts. */
 	private boolean matchesTheFacts(String message, String reply) {
-		return new RelevancyEvaluator(judge())
+		return new RelevancyEvaluator(judge(model))
 				.evaluate(new EvaluationRequest(message, List.of(new Document(FACTS)), reply)).isPass();
 	}
 
 	/** Whether the judge finds that the reply follows every rule. */
-	private boolean follows(String rules, String message, String reply) {
-		return RelevancyEvaluator.builder().chatClientBuilder(judge()).promptTemplate(RULES_PROMPT).build()
+	static boolean follows(ChatModel model, String rules, String message, String reply) {
+		return RelevancyEvaluator.builder().chatClientBuilder(judge(model)).promptTemplate(RULES_PROMPT).build()
 				.evaluate(new EvaluationRequest(message, List.of(new Document(rules)), reply)).isPass();
 	}
 
-	/** The configured model as a one-word judge. */
-	private ChatClient.Builder judge() {
+	/** The model as a one-word judge. */
+	private static ChatClient.Builder judge(ChatModel model) {
 		return ChatClient.builder(new ChatModel() {
 
 			/** Keeps only the answer, which must be a bare yes or no. */
