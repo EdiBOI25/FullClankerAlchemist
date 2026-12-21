@@ -146,7 +146,7 @@ public class GameTools {
 			Each match has the item with its score (similarity, 0 to 1) and owned (the player owns it). \
 			Scope "mine" searches the player's collection, "all" every item anyone has discovered.""")
 	public Object searchItems(
-			@ToolParam(description = "What to look for, in English, e.g. \"something that puts out fire\"") String query,
+			@ToolParam(description = "Kinds of things to look for, in English, e.g. \"brick, stone, wood\"") String query,
 			@ToolParam(required = false, description = SCOPE_DESCRIPTION) String scope,
 			ToolContext toolContext) {
 		ChatTurn turn = turnOf(toolContext);
