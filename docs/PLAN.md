@@ -59,8 +59,8 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #110 chore: Qdrant and Ollama in compose
 - [x] #111 feat: keep a Qdrant index of every item, base items included, rebuilt from the DB when it drifts
 - [x] #112 feat: index a new item when a combine creates it
-- [ ] #113 feat: `GET /items/search?q=&scope=` (e.g. "something hot")
-- [ ] #114 feat: `search_items` tool for chat
+- [x] #113 feat: `GET /items/search?q=&scope=` (e.g. "something hot")
+- [x] #114 feat: `search_items` tool for chat
 - [ ] #115 feat: `ai-service` can reuse a similar existing item
 - [ ] #116 feat: combine sends similar items to `ai-service`; combine still works when Qdrant or Ollama is down
 
