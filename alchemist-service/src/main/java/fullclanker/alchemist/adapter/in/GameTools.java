@@ -12,6 +12,7 @@ import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.in.FindItems;
 import fullclanker.alchemist.domain.port.in.FindRecipes;
+import fullclanker.alchemist.domain.port.in.SearchItems;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -42,10 +43,13 @@ public class GameTools {
 
 	private final CombineItems combineItems;
 
-	public GameTools(FindItems findItems, FindRecipes findRecipes, CombineItems combineItems) {
+	private final SearchItems searchItems;
+
+	public GameTools(FindItems findItems, FindRecipes findRecipes, CombineItems combineItems, SearchItems searchItems) {
 		this.findItems = findItems;
 		this.findRecipes = findRecipes;
 		this.combineItems = combineItems;
+		this.searchItems = searchItems;
 	}
 
 	/** A tool's answer when its call can't be done; the model reads the message and can try something else. */
