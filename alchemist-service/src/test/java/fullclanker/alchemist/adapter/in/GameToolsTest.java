@@ -2,14 +2,18 @@ package fullclanker.alchemist.adapter.in;
 
 import com.jayway.jsonpath.JsonPath;
 import fullclanker.alchemist.TestPlayer;
+import fullclanker.alchemist.adapter.in.GameTools.PlayerItemMatch;
 import fullclanker.alchemist.adapter.in.GameTools.PlayerRecipe;
 import fullclanker.alchemist.adapter.in.GameTools.ToolError;
 import fullclanker.alchemist.domain.dto.ChatEvent;
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.ItemSearchResult;
+import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
+import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
@@ -27,9 +31,13 @@ import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -47,6 +55,8 @@ import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,11 +67,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -91,6 +104,11 @@ class GameToolsTest {
 	private static final ToolError BAD_SCOPE = new ToolError("Scope must be mine or all");
 	private static final ToolError LIMIT = new ToolError("Limit reached: at most 5 tool calls per message");
 	private static final ToolError COMBINE_LIMIT = new ToolError("Limit reached: at most 1 combine per message");
+	private static final ToolError BAD_QUERY = new ToolError("Query must be 1 to 100 characters");
+	private static final ToolError SEARCH_DOWN = new ToolError("Item search is unavailable, try again later");
+
+	private static final String HOT = "something hot";
+	private static final String PUT_OUT_FIRE = "something to put out a fire";
 
 	@Autowired
 	private GameTools tools;
@@ -115,6 +133,9 @@ class GameToolsTest {
 
 	@MockitoBean
 	private ItemGenerator generator;
+
+	@MockitoBean
+	private SearchItems searchItems;
 
 	@BeforeEach
 	void createWorld() {
@@ -424,6 +445,90 @@ class GameToolsTest {
 		assertThat(itemNames(tools.listItems(null, null, contextOf(PLAYER)))).isEqualTo(PLAYER_ITEMS);
 	}
 
+	// search_items
+
+	@ParameterizedTest
+	@MethodSource("ownedHotItems")
+	void searchItemsWithScopeAllTellsWhichMatchesTheUserOwns(String username, List<Boolean> owned) {
+		searchFindsHotItems(username);
+
+		assertThat(matches(tools.searchItems(HOT, "all", contextOf(username))))
+				.extracting(found -> found.item().name(), found -> found.item().score(), PlayerItemMatch::owned)
+				.containsExactly(tuple("lava", 0.82, owned.get(0)), tuple("steam", 0.71, owned.get(1)),
+						tuple("fire", 0.69, owned.get(2)));
+	}
+
+	static Stream<Arguments> ownedHotItems() {
+		return Stream.of(
+				Arguments.of(PLAYER, List.of(false, true, true)),
+				Arguments.of(OTHER, List.of(true, false, true)));
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {"mine", "MINE", " Mine "})
+	void searchItemsWithScopeMineSearchesMyCollectionAndIOwnEveryMatch(String scope) {
+		when(searchItems.search(PLAYER, Scope.MINE, PUT_OUT_FIRE))
+				.thenReturn(List.of(match("water", 0.78), match("earth", 0.54)));
+
+		assertThat(matches(tools.searchItems(PUT_OUT_FIRE, scope, contextOf(PLAYER))))
+				.extracting(found -> found.item().name(), found -> found.item().score(), PlayerItemMatch::owned)
+				.containsExactly(tuple("water", 0.78, true), tuple("earth", 0.54, true));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"all", "ALL", " All "})
+	void searchItemsStripsTheQueryBeforeSearchingEveryItem(String scope) {
+		tools.searchItems("  something hot \n", scope, contextOf(PLAYER));
+
+		verify(searchItems).search(PLAYER, Scope.ALL, HOT);
+	}
+
+	@ParameterizedTest
+	@MethodSource("badQueries")
+	void searchItemsRejectsAMissingBlankOrTooLongQuery(String query) {
+		assertThat(tools.searchItems(query, "all", contextOf(PLAYER))).isEqualTo(BAD_QUERY);
+		verifyNoInteractions(searchItems);
+	}
+
+	static Stream<String> badQueries() {
+		return Stream.of(null, "", "   ", "a".repeat(101), "🔥".repeat(101));
+	}
+
+	/** reason: the limit counts code points like GET /items/search, so 100 emoji (200 chars) still fit. */
+	@ParameterizedTest
+	@MethodSource("longestQueries")
+	void searchItemsAcceptsA100CodePointQuery(String query) {
+		assertThat(tools.searchItems(" " + query + " ", null, contextOf(PLAYER))).isEqualTo(List.of());
+		verify(searchItems).search(PLAYER, Scope.MINE, query);
+	}
+
+	static Stream<String> longestQueries() {
+		return Stream.of("a".repeat(100), "🔥".repeat(100));
+	}
+
+	@Test
+	void searchItemsRejectsAnUnknownScope() {
+		assertThat(tools.searchItems(HOT, "everyone", contextOf(PLAYER))).isEqualTo(BAD_SCOPE);
+		verifyNoInteractions(searchItems);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void aSearchWhileQdrantOrOllamaIsDownIsReportedAndLoggedWithoutTheQuery(CapturedOutput output) {
+		when(searchItems.search(PLAYER, Scope.ALL, PUT_OUT_FIRE))
+				.thenThrow(new ItemSearchUnavailableException("Qdrant or Ollama failed: UNAVAILABLE"));
+		List<ChatEvent> events = new ArrayList<>();
+		ChatTurn turn = new ChatTurn(PLAYER, events::add);
+
+		assertThat(tools.searchItems(PUT_OUT_FIRE, "all", contextOf(turn))).isEqualTo(SEARCH_DOWN);
+		assertThat(events).containsExactly(new ChatEvent.Status("searching for " + PUT_OUT_FIRE));
+		assertThat(turn.toolCalls()).isEqualTo(1);
+		assertThat(output.getAll().lines()).anyMatch(line -> line.contains("WARN")
+				&& line.contains("Item search unavailable: Qdrant or Ollama failed: UNAVAILABLE"));
+		assertThat(output).doesNotContain(PUT_OUT_FIRE);
+	}
+
 	// tool context and limits
 
 	@Test
@@ -536,6 +641,35 @@ class GameToolsTest {
 		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
 	}
 
+	@Test
+	void searchesCountTowardTheLimit() {
+		searchFindsHotItems(PLAYER);
+		ChatTurn turn = new ChatTurn(PLAYER);
+		ToolContext context = contextOf(turn);
+		for (int call = 0; call < 5; call++) {
+			assertThat(matches(tools.searchItems(HOT, "all", context))).hasSize(3);
+		}
+
+		assertThat(tools.listItems(null, null, context)).isEqualTo(LIMIT);
+		assertThat(turn.toolCalls()).isEqualTo(5);
+	}
+
+	@Test
+	void aSearchPastTheCallLimitIsRefusedWithoutSearching() {
+		List<ChatEvent> events = new ArrayList<>();
+		ChatTurn turn = new ChatTurn(PLAYER, events::add);
+		ToolContext context = contextOf(turn);
+		for (int call = 0; call < 5; call++) {
+			tools.listItems(null, null, context);
+		}
+		events.clear();
+
+		assertThat(tools.searchItems(HOT, "all", context)).isEqualTo(LIMIT);
+		verifyNoInteractions(searchItems);
+		assertThat(events).isEmpty();
+		assertThat(turn.refusedToolCalls()).isEqualTo(1);
+	}
+
 	// registration, as the chat client sees the tools
 
 	@Test
@@ -544,7 +678,7 @@ class GameToolsTest {
 
 		assertThat(callbacks)
 				.extracting(callback -> callback.getToolDefinition().name())
-				.containsExactlyInAnyOrder("list_items", "get_recipes", "combine");
+				.containsExactlyInAnyOrder("list_items", "get_recipes", "combine", "search_items");
 		assertThat(callbacks)
 				.allSatisfy(callback -> assertThat(callback.getToolDefinition().inputSchema()).doesNotContain("toolContext"));
 	}
@@ -560,6 +694,17 @@ class GameToolsTest {
 				.contains("\"error\":\"Item must be 1 to 50 characters\"");
 		assertThat(callback("combine").call("{\"a\":\"earth\",\"b\":\"water\"}", contextOf(PLAYER)))
 				.contains("\"name\":\"Mud\"", "\"newForUser\":true", "\"firstDiscovery\":true");
+	}
+
+	@Test
+	void searchItemsGivesTheModelEachMatchsScoreAndWhetherThePlayerOwnsIt() {
+		searchFindsHotItems(PLAYER);
+
+		String json = callback("search_items").call("{\"query\":\"something hot\",\"scope\":\"all\"}", contextOf(PLAYER));
+
+		assertThat(JsonPath.<List<String>>read(json, "$[*].item.name")).containsExactly("lava", "steam", "fire");
+		assertThat(JsonPath.<List<Double>>read(json, "$[*].item.score")).containsExactly(0.82, 0.71, 0.69);
+		assertThat(JsonPath.<List<Boolean>>read(json, "$[*].owned")).containsExactly(false, true, true);
 	}
 
 	// status and combined events
@@ -643,6 +788,25 @@ class GameToolsTest {
 		assertThat(events).isEmpty();
 	}
 
+	@Test
+	void searchItemsReportsWhatItSearchesFor() {
+		List<ChatEvent> events = new ArrayList<>();
+
+		tools.searchItems(" something hot ", "all", contextOf(new ChatTurn(PLAYER, events::add)));
+
+		assertThat(events).containsExactly(new ChatEvent.Status("searching for something hot"));
+	}
+
+	@Test
+	void searchItemsWithBadInputReportsNothing() {
+		List<ChatEvent> events = new ArrayList<>();
+		ToolContext context = contextOf(new ChatTurn(PLAYER, events::add));
+
+		assertThat(tools.searchItems(" ", null, context)).isEqualTo(BAD_QUERY);
+		assertThat(tools.searchItems(HOT, "everyone", context)).isEqualTo(BAD_SCOPE);
+		assertThat(events).isEmpty();
+	}
+
 	private ToolCallback callback(String name) {
 		return Arrays.stream(ToolCallbacks.from(tools))
 				.filter(callback -> callback.getToolDefinition().name().equals(name))
@@ -695,6 +859,23 @@ class GameToolsTest {
 	/** Each recipe's notOwned names in get_recipes' JSON, as the model reads them. */
 	private List<List<String>> notOwned(String arguments, ToolContext context) {
 		return JsonPath.read(callback("get_recipes").call(arguments, context), "$[*].notOwned");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<PlayerItemMatch> matches(Object result) {
+		assertThat(result).isInstanceOf(List.class);
+		return (List<PlayerItemMatch>) result;
+	}
+
+	/** The search for "something hot" in every item finds lava (the other player's), steam (the player's) and fire. */
+	private void searchFindsHotItems(String username) {
+		when(searchItems.search(username, Scope.ALL, HOT))
+				.thenReturn(List.of(match("lava", 0.82), match("steam", 0.71), match("fire", 0.69)));
+	}
+
+	/** A saved item as the search port returns it. */
+	private ItemSearchResult match(String name, double score) {
+		return ItemSearchResult.of(ItemDto.from(items.findByNameIgnoreCase(name).orElseThrow()), score);
 	}
 
 	private static CombineResult combineResult(Object result) {

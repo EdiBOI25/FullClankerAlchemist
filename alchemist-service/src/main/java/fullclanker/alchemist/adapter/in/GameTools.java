@@ -2,17 +2,21 @@ package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.ItemSearchResult;
 import fullclanker.alchemist.domain.dto.RecipeDto;
 import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.InvalidToolInputException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.in.FindItems;
 import fullclanker.alchemist.domain.port.in.FindRecipes;
 import fullclanker.alchemist.domain.port.in.SearchItems;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -31,9 +35,13 @@ import java.util.stream.Stream;
 @Component
 public class GameTools {
 
+	private static final Logger log = LoggerFactory.getLogger(GameTools.class);
+
 	private static final int MAX_ITEM_NAME_LENGTH = 50;
 
 	private static final int MAX_TAG_LENGTH = 30;
+
+	private static final int MAX_QUERY_LENGTH = 100;
 
 	private static final String SCOPE_DESCRIPTION = "\"mine\" (default): the player's own; \"all\": everyone's";
 
@@ -58,6 +66,10 @@ public class GameTools {
 
 	/** A recipe and the names of its items the player doesn't own. */
 	public record PlayerRecipe(RecipeDto recipe, List<String> notOwned) {
+	}
+
+	/** An item found by meaning and whether the player owns it. */
+	public record PlayerItemMatch(ItemSearchResult item, boolean owned) {
 	}
 
 	@Tool(name = "list_items", description = """
@@ -129,6 +141,39 @@ public class GameTools {
 		});
 	}
 
+	@Tool(name = "search_items", description = """
+			Finds up to 5 items closest in meaning to the query, best first. \
+			Each match has the item with its score (similarity, 0 to 1) and owned (the player owns it). \
+			Scope "mine" searches the player's collection, "all" every item anyone has discovered.""")
+	public Object searchItems(
+			@ToolParam(description = "What to look for, in English, e.g. \"something that puts out fire\"") String query,
+			@ToolParam(required = false, description = SCOPE_DESCRIPTION) String scope,
+			ToolContext toolContext) {
+		ChatTurn turn = turnOf(toolContext);
+		return counted(turn, () -> {
+			String text = normalizedQuery(query);
+			Scope parsedScope = parsedScope(scope);
+			turn.status("searching for " + text);
+			try {
+				return withOwned(turn.username(), parsedScope, searchItems.search(turn.username(), parsedScope, text));
+			} catch (ItemSearchUnavailableException exception) {
+				log.warn("Item search unavailable: {}", exception.getMessage());
+				return new ToolError("Item search is unavailable, try again later");
+			}
+		});
+	}
+
+	/** With scope mine every match is the player's; with all, each is checked against the player's items. */
+	private List<PlayerItemMatch> withOwned(String username, Scope scope, List<ItemSearchResult> matches) {
+		if (scope == Scope.MINE) {
+			return matches.stream().map(match -> new PlayerItemMatch(match, true)).toList();
+		}
+		Set<Long> owned = findItems.findAll(username, Scope.MINE).stream()
+				.map(ItemDto::id)
+				.collect(Collectors.toSet());
+		return matches.stream().map(match -> new PlayerItemMatch(match, owned.contains(match.id()))).toList();
+	}
+
 	private List<PlayerRecipe> withNotOwned(String username, List<RecipeDto> recipes) {
 		Set<String> owned = findItems.findAll(username, Scope.MINE).stream()
 				.map(ItemDto::name)
@@ -184,6 +229,16 @@ public class GameTools {
 			throw new InvalidToolInputException("Item must be 1 to " + MAX_ITEM_NAME_LENGTH + " characters");
 		}
 		return name;
+	}
+
+	/** Strips surrounding whitespace, then requires 1 to 100 code points, like GET /items/search. */
+	private static String normalizedQuery(String query) {
+		String text = query == null ? "" : query.strip();
+		int length = text.codePointCount(0, text.length());
+		if (length < 1 || length > MAX_QUERY_LENGTH) {
+			throw new InvalidToolInputException("Query must be 1 to " + MAX_QUERY_LENGTH + " characters");
+		}
+		return text;
 	}
 
 	/** Strips each tag, then requires 1 to 30 characters, like GET /items. */
