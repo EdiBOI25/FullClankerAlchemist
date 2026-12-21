@@ -6,6 +6,7 @@ import fullclanker.alchemist.domain.exception.ChatFailedException;
 import fullclanker.alchemist.domain.exception.ChatToolFailedException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
+import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.exception.RecipeNotFoundException;
 import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import jakarta.validation.ConstraintViolationException;
@@ -103,6 +104,13 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(AiServiceUnavailableException.class)
 	ProblemDetail handleAiServiceUnavailable(AiServiceUnavailableException exception) {
 		return problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+	}
+
+	/** Qdrant or Ollama failed; the detail stays fixed, the cause goes to the log. */
+	@ExceptionHandler(ItemSearchUnavailableException.class)
+	ProblemDetail handleItemSearchUnavailable(ItemSearchUnavailableException exception) {
+		log.warn("Item search unavailable: {}", exception.getMessage());
+		return problem(HttpStatus.SERVICE_UNAVAILABLE, "Item search is unavailable, try again later");
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

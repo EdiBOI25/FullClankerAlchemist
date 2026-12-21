@@ -26,6 +26,7 @@ Every endpoint except sign-up, login, logout and `/actuator/health` needs a logi
 curl -X POST localhost:2500/auth/signup -H "Content-Type: application/json" -d '{"username":"alice","password":"choose-a-password"}'
 curl -c cookies.txt -X POST localhost:2500/auth/login -H "Content-Type: application/json" -d '{"username":"alice","password":"choose-a-password"}'
 curl -b cookies.txt localhost:2500/items
+curl -b cookies.txt "localhost:2500/items/search?q=something%20hot&scope=all"
 curl -b cookies.txt -X POST localhost:2500/combine -H "Content-Type: application/json" -d '{"a":"fire","b":"water"}'
 curl -b cookies.txt -X POST localhost:2500/chat -H "Content-Type: application/json" -d '{"message":"What can I make with fire?","tone":"wizard"}'
 curl -N -b cookies.txt -X POST localhost:2500/chat -H "Accept: text/event-stream" -H "Content-Type: application/json" -d '{"message":"Combine fire and water"}'
@@ -34,6 +35,8 @@ curl -b cookies.txt -X POST localhost:2500/auth/logout
 ```
 
 Usernames are 3–30 characters (`a-z`, `A-Z`, `0-9`, `_`, `-`), passwords at least 8. Scripts can skip the session and use HTTP Basic instead: `curl -u alice localhost:2500/items` (curl asks for the password).
+
+Search by meaning returns up to 5 items closest to `q` (1–100 characters), best first, each with a `score` from 0 to 1; `scope` is `mine` (the default) or `all`. In Postman: `GET localhost:2500/items/search`, Params tab → `q` = `something hot` and `scope` = `all`, Authorization tab → Basic Auth with your username and password, then Send.
 
 Chat messages are 1–300 characters; `tone` is `friendly` (the default), `serious` or `wizard`. The answer is `{reply, combined}`: `combined` holds the result when you asked the game master to combine two items, else `[]`. If the AI fails, you get a 502 that still lists under `combined` anything combined before the failure. The game master remembers the last 20 messages (yours and its replies), even after a restart, and `DELETE /chat` makes it forget them. Send one message at a time: a request sent while another of yours is running gets 409.
 

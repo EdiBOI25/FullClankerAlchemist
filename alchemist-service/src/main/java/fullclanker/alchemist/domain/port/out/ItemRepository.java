@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,5 +21,12 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 	@Query("select i from Item i where exists "
 			+ "(select 1 from UserItem ui where ui.item = i and ui.user.username = :username) order by i.id")
 	List<Item> findAllOwnedBy(String username);
+
+	/** The ids of the items in the user's collection. */
+	@Query("select ui.item.id from UserItem ui where ui.user.username = :username")
+	List<Long> findIdsOwnedBy(String username);
+
+	@EntityGraph(attributePaths = {"tags", "discoveredBy"})
+	List<Item> findAllByIdIn(Collection<Long> ids);
 
 }

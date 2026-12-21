@@ -12,7 +12,7 @@
 - [x] Each item and recipe shows who discovered it first
 - [x] A merge says whether the item is new for the user and whether it is a first discovery (new for everyone)
 - [x] Each item has one or more tags and an emoji; an Iconify icon is optional
-- [ ] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
+- [x] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
 - [x] Chat remembers the conversation and answers in a chosen tone or role
 - [x] Admin can delete a bad recipe
 

@@ -1,8 +1,10 @@
 package fullclanker.alchemist.adapter.in;
 
 import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.ItemSearchResult;
 import fullclanker.alchemist.domain.dto.Scope;
 import fullclanker.alchemist.domain.port.in.FindItems;
+import fullclanker.alchemist.domain.port.in.SearchItems;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,10 +21,18 @@ import java.util.List;
 @Validated
 public class ItemController {
 
+	private static final String INVALID_TAG = "Tag fields must be valid";
+	private static final String INVALID_SCOPE = "Scope must be mine or all";
+	private static final String INVALID_QUERY = "Query must be 1 to 100 characters";
+	private static final String REPEATED_QUERY = "Query must be given once";
+
 	private final FindItems findItems;
 
-	public ItemController(FindItems findItems) {
+	private final SearchItems searchItems;
+
+	public ItemController(FindItems findItems, SearchItems searchItems) {
 		this.findItems = findItems;
+		this.searchItems = searchItems;
 	}
 
 	@GetMapping("/items")
@@ -33,7 +43,8 @@ public class ItemController {
 			@Size(min = 1)
 			List<@NotBlank @Size(max = 30) String> tags,
 			HttpServletRequest request) {
-		rejectArrayParameter(request);
+		rejectArrayParameter(request, "tag", INVALID_TAG);
+		rejectArrayParameter(request, "scope", INVALID_SCOPE);
 		Scope parsedScope = Scope.from(scope);
 		if (tags == null) {
 			return findItems.findAll(user.getUsername(), parsedScope);
@@ -45,12 +56,32 @@ public class ItemController {
 		return findItems.findByTags(user.getUsername(), parsedScope, normalizedTags);
 	}
 
-	private static void rejectArrayParameter(HttpServletRequest request) {
-		if (request.getParameterValues("tag[]") != null) {
-			throw new IllegalArgumentException("Tag fields must be valid");
+	/** Up to 5 items closest in meaning to {@code q}, best first, each with its score. */
+	@GetMapping("/items/search")
+	public List<ItemSearchResult> search(
+			@AuthenticationPrincipal UserDetails user,
+			@RequestParam(name = "scope", required = false) String scope,
+			HttpServletRequest request) {
+		rejectArrayParameter(request, "q", REPEATED_QUERY);
+		rejectArrayParameter(request, "scope", INVALID_SCOPE);
+		String[] rawQueries = request.getParameterValues("q");
+		if (rawQueries == null) {
+			throw new IllegalArgumentException(INVALID_QUERY);
 		}
-		if (request.getParameterValues("scope[]") != null) {
-			throw new IllegalArgumentException("Scope must be mine or all");
+		if (rawQueries.length > 1) {
+			throw new IllegalArgumentException(REPEATED_QUERY);
+		}
+		String query = rawQueries[0].strip();
+		int length = query.codePointCount(0, query.length());
+		if (length < 1 || length > 100) {
+			throw new IllegalArgumentException(INVALID_QUERY);
+		}
+		return searchItems.search(user.getUsername(), Scope.from(scope), query);
+	}
+
+	private static void rejectArrayParameter(HttpServletRequest request, String name, String message) {
+		if (request.getParameterValues(name + "[]") != null) {
+			throw new IllegalArgumentException(message);
 		}
 	}
 
@@ -59,7 +90,7 @@ public class ItemController {
 				? List.of(rawTags[0].split(",", -1))
 				: List.of(rawTags);
 		if (values.stream().anyMatch(tag -> tag.isBlank() || tag.length() > 30)) {
-			throw new IllegalArgumentException("Tag fields must be valid");
+			throw new IllegalArgumentException(INVALID_TAG);
 		}
 	}
 

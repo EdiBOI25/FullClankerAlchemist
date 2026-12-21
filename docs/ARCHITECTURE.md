@@ -103,7 +103,7 @@ mcp-server/                   planned
 | `FindChatHistory`, `RememberChat`, `ForgetChat` | in | `ChatHistoryService` |
 | `SendChatMessage` | in | `ChatService` |
 | `SyncItemIndex` | in | `ItemIndexService` |
-| `SearchItems` | in | application service (RAG phase) |
+| `SearchItems` | in | `ItemSearchService` |
 | `ItemRepository`, `TagRepository`, `RecipeRepository`, `UserRepository`, `UserItemRepository`, `ChatMessageRepository` | out | Spring Data (generated) |
 | `ItemGenerator` | out | `HttpItemGenerator` (calls `ai-service`) |
 | `ItemSearch` | out | `QdrantItemSearch` (Qdrant through Spring AI's `VectorStore` and the `QdrantClient`, embeddings by Ollama) |

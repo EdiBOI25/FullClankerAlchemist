@@ -9,16 +9,26 @@ import fullclanker.alchemist.domain.port.out.TagRepository;
 import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -309,12 +319,70 @@ class ItemControllerTest {
 				.hasContentType("application/problem+json");
 	}
 
+	static Stream<Arguments> invalidSearches() {
+		return Stream.of(
+				Arguments.of("missing q", params(), "Query must be 1 to 100 characters"),
+				Arguments.of("empty q", params("q", ""), "Query must be 1 to 100 characters"),
+				Arguments.of("blank q", params("q", " \t "), "Query must be 1 to 100 characters"),
+				Arguments.of("101 characters", params("q", "a".repeat(101)), "Query must be 1 to 100 characters"),
+				Arguments.of("101 code points", params("q", "🔥".repeat(101)), "Query must be 1 to 100 characters"),
+				Arguments.of("repeated q", params("q", "hot", "q", "lava"), "Query must be given once"),
+				Arguments.of("q[]", params("q[]", "hot"), "Query must be given once"),
+				Arguments.of("q and q[]", params("q", "hot", "q[]", "lava"), "Query must be given once"),
+				Arguments.of("unknown scope", params("q", "hot", "scope", "everyone"), "Scope must be mine or all"),
+				Arguments.of("blank scope", params("q", "hot", "scope", " "), "Scope must be mine or all"),
+				Arguments.of("scope[]", params("q", "hot", "scope[]", "all"), "Scope must be mine or all"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("invalidSearches")
+	void invalidSearchReturnsBadRequestProblemDetail(String name, MultiValueMap<String, String> params, String detail) {
+		assertThat(mvc.get().uri("/items/search").params(params))
+				.hasStatus(400)
+				.hasContentType("application/problem+json")
+				.bodyJson()
+				.extractingPath("$.detail").isEqualTo(detail);
+	}
+
+	@Test
+	void searchWithAWrongPasswordIsUnauthorized() {
+		assertThat(mvc.get().uri("/items/search").param("q", "something hot")
+				.header(HttpHeaders.AUTHORIZATION,
+						"Basic " + HttpHeaders.encodeBasicAuth(TestPlayer.USERNAME, "wrong-password", StandardCharsets.UTF_8)))
+				.hasStatus(401)
+				.hasContentType("application/problem+json")
+				.bodyJson()
+				.extractingPath("$.detail").isEqualTo("Invalid or missing credentials");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void searchWhileOllamaIsDownReturnsServiceUnavailableProblemDetail(CapturedOutput output) {
+		assertThat(mvc.get().uri("/items/search").param("q", "something hot"))
+				.hasStatus(503)
+				.hasContentType("application/problem+json")
+				.bodyJson()
+				.extractingPath("$.detail").isEqualTo("Item search is unavailable, try again later");
+		assertThat(output.getAll().lines()).anyMatch(line -> line.contains("WARN")
+				&& line.contains("Item search unavailable: Qdrant or Ollama failed: ")
+				&& line.contains("localhost:1/api/embed"));
+		assertThat(output).doesNotContain("something hot");
+	}
+
 	@Test
 	void tagAtMaximumLengthIsAccepted() {
 		assertThat(mvc.get().uri("/items").param("tag", "a".repeat(30)))
 				.hasStatusOk()
 				.bodyJson()
 				.extractingPath("$").asArray().isEmpty();
+	}
+
+	private static MultiValueMap<String, String> params(String... namesAndValues) {
+		MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+		for (int i = 0; i < namesAndValues.length; i += 2) {
+			params.add(namesAndValues[i], namesAndValues[i + 1]);
+		}
+		return params;
 	}
 
 }
