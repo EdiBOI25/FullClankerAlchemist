@@ -74,6 +74,29 @@ class HttpItemGeneratorTest {
 	}
 
 	@Test
+	void sendsTheSimilarNamesInOrder() {
+		server.expect(requestTo("http://ai-service/generate"))
+				.andExpect(content().json("""
+						{"a": "fire", "b": "water", "similar": ["Steam", "Lava"]}
+						""", JsonCompareMode.STRICT))
+				.andRespond(withSuccess(item("Steam", "💨", quoted("gas", "hot")), MediaType.APPLICATION_JSON));
+
+		assertThat(generator.generate("fire", "water", List.of("Steam", "Lava")).name()).isEqualTo("Steam");
+	}
+
+	@Test
+	void retryStillSendsTheSimilarNames() {
+		server.expect(requestTo("http://ai-service/generate")).andRespond(withException(new ConnectException("refused")));
+		server.expect(requestTo("http://ai-service/generate"))
+				.andExpect(content().json("""
+						{"a": "fire", "b": "water", "similar": ["Steam", "Lava"]}
+						""", JsonCompareMode.STRICT))
+				.andRespond(withSuccess(item("Steam", "💨", quoted("gas", "hot")), MediaType.APPLICATION_JSON));
+
+		assertThat(generator.generate("fire", "water", List.of("Steam", "Lava")).name()).isEqualTo("Steam");
+	}
+
+	@Test
 	void badGatewayBecomesItemGenerationExceptionWithOurOwnMessage() {
 		server.expect(requestTo("http://ai-service/generate"))
 				.andRespond(withStatus(HttpStatus.BAD_GATEWAY)

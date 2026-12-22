@@ -1,5 +1,6 @@
 package fullclanker.alchemist.adapter.out;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
@@ -40,11 +41,11 @@ public class HttpItemGenerator implements ItemGenerator {
 		long started = System.nanoTime();
 		GeneratedItem item;
 		try {
-			item = call(nameA, nameB);
+			item = call(nameA, nameB, similar);
 		} catch (AiServiceUnavailableException first) {
 			log.warn("AI service unavailable for {} + {}; retrying", nameA, nameB, first);
 			try {
-				item = call(nameA, nameB);
+				item = call(nameA, nameB, similar);
 			} catch (AiServiceUnavailableException second) {
 				second.addSuppressed(first);
 				throw second;
@@ -63,12 +64,12 @@ public class HttpItemGenerator implements ItemGenerator {
 		return item;
 	}
 
-	private GeneratedItem call(String nameA, String nameB) {
+	private GeneratedItem call(String nameA, String nameB, List<String> similar) {
 		try {
 			return aiService.post()
 					.uri("/generate")
 					.contentType(MediaType.APPLICATION_JSON)
-					.body(new GenerateRequest(nameA, nameB))
+					.body(new GenerateRequest(nameA, nameB, similar))
 					.retrieve()
 					.body(GeneratedItem.class);
 		} catch (RestClientException e) {
@@ -92,7 +93,8 @@ public class HttpItemGenerator implements ItemGenerator {
 		return false;
 	}
 
-	private record GenerateRequest(String a, String b) {
+	private record GenerateRequest(String a, String b,
+			@JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> similar) {
 	}
 
 }
