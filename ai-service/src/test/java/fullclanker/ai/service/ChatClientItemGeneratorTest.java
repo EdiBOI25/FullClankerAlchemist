@@ -38,6 +38,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(OutputCaptureExtension.class)
 class ChatClientItemGeneratorTest {
 
+	private static final String OFFER = "Existing items: Water Vapor, Hot Spring. "
+			+ "If one of them is clearly the result, answer with its exact name; otherwise invent a new item.";
+
 	private final ChatModel model = mock(ChatModel.class);
 	private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 	private final ChatClientItemGenerator generator = new ChatClientItemGenerator(ChatClient.builder(model), validator);
@@ -66,6 +69,42 @@ class ChatClientItemGeneratorTest {
 		verify(model).call(prompt.capture());
 		assertThat(prompt.getValue().getSystemMessage().getText()).contains("fantasy", "sci-fi");
 		assertThat(prompt.getValue().getUserMessage().getText()).contains("fire", "water");
+	}
+
+	@Test
+	void userPromptOffersTheSimilarItems() {
+		reply(item("Water Vapor", "💨", quoted("gas")));
+
+		generator.generate("fire", "water", List.of("Water Vapor", "Hot Spring"));
+
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model).call(prompt.capture());
+		assertThat(prompt.getValue().getUserMessage().getText()).contains("Combine fire + water.", OFFER);
+	}
+
+	@Test
+	void userPromptWithoutSimilarItemsIsOnlyThePair() {
+		reply(item("Steam", "💨", quoted("gas")));
+
+		generator.generate("fire", "water", List.of());
+
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model).call(prompt.capture());
+		String text = prompt.getValue().getUserMessage().getText();
+		assertThat(text.lines()).startsWith("Combine fire + water.", "");
+		assertThat(text).doesNotContain("Existing items");
+	}
+
+	@Test
+	void retryStillOffersTheSimilarItems() {
+		reply(item(" ", "💨", quoted("gas")), item("Water Vapor", "💨", quoted("gas")));
+
+		generator.generate("fire", "water", List.of("Water Vapor", "Hot Spring"));
+
+		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+		verify(model, times(2)).call(prompt.capture());
+		assertThat(prompt.getAllValues())
+				.allSatisfy(sent -> assertThat(sent.getUserMessage().getText()).contains("Combine fire + water.", OFFER));
 	}
 
 	@Test
