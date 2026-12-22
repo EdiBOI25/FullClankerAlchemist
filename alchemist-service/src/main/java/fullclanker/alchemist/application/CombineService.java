@@ -3,6 +3,7 @@ package fullclanker.alchemist.application;
 import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
+import fullclanker.alchemist.domain.dto.ItemMatch;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.model.Item;
@@ -19,19 +20,23 @@ import fullclanker.alchemist.domain.port.out.UserItemRepository;
 import fullclanker.alchemist.domain.port.out.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 public class CombineService implements CombineItems {
 
 	private static final Logger log = LoggerFactory.getLogger(CombineService.class);
+	private static final int SIMILAR_LIMIT = 5;
 
 	private final ItemRepository items;
 	private final TagRepository tags;
@@ -41,10 +46,11 @@ public class CombineService implements CombineItems {
 	private final ItemGenerator generator;
 	private final ItemSearch itemSearch;
 	private final TransactionTemplate transactions;
+	private final double similarMinScore;
 
 	public CombineService(ItemRepository items, TagRepository tags, RecipeRepository recipes, UserRepository users,
 			UserItemRepository userItems, ItemGenerator generator, ItemSearch itemSearch,
-			TransactionTemplate transactions) {
+			TransactionTemplate transactions, @Value("${search.similar-min-score}") double similarMinScore) {
 		this.items = items;
 		this.tags = tags;
 		this.recipes = recipes;
@@ -53,6 +59,7 @@ public class CombineService implements CombineItems {
 		this.generator = generator;
 		this.itemSearch = itemSearch;
 		this.transactions = transactions;
+		this.similarMinScore = similarMinScore;
 	}
 
 	@Override
@@ -87,7 +94,7 @@ public class CombineService implements CombineItems {
 	}
 
 	private CombineResult generate(User user, Item left, Item right) {
-		GeneratedItem generated = generator.generate(left.getName(), right.getName(), List.of());
+		GeneratedItem generated = generator.generate(left.getName(), right.getName(), findSimilar(left, right));
 		CombineResult combined = transactions.execute(status -> {
 			Optional<Recipe> existingRecipe = recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId());
 			if (existingRecipe.isPresent()) {
@@ -113,6 +120,34 @@ public class CombineService implements CombineItems {
 			}
 		}
 		return combined;
+	}
+
+	/** Names of existing items close to the pair, best first; none when the search is down. */
+	private List<String> findSimilar(Item left, Item right) {
+		List<Long> inputIds = List.of(left.getId(), right.getId());
+		Map<Long, ItemDto> inputs = findById(inputIds);
+		String query = inputs.get(left.getId()).indexText() + "; " + inputs.get(right.getId()).indexText();
+		List<Long> similarIds;
+		try {
+			similarIds = itemSearch.search(query, null, inputIds, SIMILAR_LIMIT).stream()
+					.filter(match -> match.score() >= similarMinScore)
+					.map(ItemMatch::itemId)
+					.toList();
+		} catch (ItemSearchUnavailableException e) {
+			log.warn("Similar items skipped for {} + {}: {}", left.getName(), right.getName(), e.getMessage());
+			return List.of();
+		}
+		if (similarIds.isEmpty()) {
+			return List.of();
+		}
+		Map<Long, ItemDto> found = findById(similarIds);
+		return similarIds.stream().filter(found::containsKey).map(id -> found.get(id).name()).toList();
+	}
+
+	private Map<Long, ItemDto> findById(List<Long> ids) {
+		return items.findAllByIdIn(ids).stream()
+				.map(ItemDto::from)
+				.collect(Collectors.toMap(ItemDto::id, Function.identity()));
 	}
 
 	private Item create(String name, GeneratedItem generated, User discoverer) {
