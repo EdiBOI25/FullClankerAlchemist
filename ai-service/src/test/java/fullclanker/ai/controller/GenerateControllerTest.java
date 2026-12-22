@@ -31,7 +31,7 @@ class GenerateControllerTest {
 
 	@Test
 	void validPairReturnsTheItem() {
-		when(generator.generate("laser", "sword"))
+		when(generator.generate("laser", "sword", List.of()))
 				.thenReturn(new GeneratedItem("Laser Blade", "⚔️", List.of("energy", "weapon")));
 
 		var response = assertThat(post("""
@@ -49,7 +49,7 @@ class GenerateControllerTest {
 	void namesAtTheLimitAreAccepted() {
 		String a = "a".repeat(50);
 		String b = "b".repeat(50);
-		when(generator.generate(a, b)).thenReturn(new GeneratedItem("Long", "📏", List.of("long")));
+		when(generator.generate(a, b, List.of())).thenReturn(new GeneratedItem("Long", "📏", List.of("long")));
 
 		assertThat(post("""
 				{"a":"%s","b":"%s"}
@@ -59,7 +59,7 @@ class GenerateControllerTest {
 
 	@Test
 	void generatorFailureReturnsBadGatewayWithOurMessageOnly() {
-		when(generator.generate("laser", "sword")).thenThrow(new ItemGenerationException(
+		when(generator.generate("laser", "sword", List.of())).thenThrow(new ItemGenerationException(
 				"AI call failed for laser + sword", new RuntimeException("provider secret details")));
 
 		var result = assertThat(post("""

@@ -48,7 +48,7 @@ class ChatClientItemGeneratorTest {
 				{"name": "Steam", "emoji": "💨", "tags": ["gas", "hot"]}
 				""");
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		assertThat(output).contains("INFO", "Generated item for fire + water -> Steam (duration=");
@@ -60,7 +60,7 @@ class ChatClientItemGeneratorTest {
 				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
 				""");
 
-		generator.generate("fire", "water");
+		generator.generate("fire", "water", List.of());
 
 		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
 		verify(model).call(prompt.capture());
@@ -74,7 +74,7 @@ class ChatClientItemGeneratorTest {
 				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
 				""");
 
-		generator.generate("fire", "water");
+		generator.generate("fire", "water", List.of());
 
 		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
 		verify(model).call(prompt.capture());
@@ -87,7 +87,7 @@ class ChatClientItemGeneratorTest {
 				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
 				""");
 
-		generator.generate("fire", "water");
+		generator.generate("fire", "water", List.of());
 
 		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
 		verify(model).call(prompt.capture());
@@ -101,7 +101,7 @@ class ChatClientItemGeneratorTest {
 				{"name": "Steam", "emoji": "💨", "tags": ["gas"]}
 				""");
 
-		generator.generate("fire", "water");
+		generator.generate("fire", "water", List.of());
 
 		ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
 		verify(model).call(prompt.capture());
@@ -113,7 +113,7 @@ class ChatClientItemGeneratorTest {
 	void accentedNameIsFoldedToAscii(String a, String b, String name, String folded, String emoji, String tag) {
 		reply(item(name, emoji, quoted(tag)));
 
-		GeneratedItem item = generator.generate(a, b);
+		GeneratedItem item = generator.generate(a, b, List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of(tag)));
 	}
@@ -123,7 +123,7 @@ class ChatClientItemGeneratorTest {
 	void typographicPunctuationAndSpacesAreFoldedToAscii(String a, String b, String name, String folded, String emoji, String tag) {
 		reply(item(name, emoji, quoted(tag)));
 
-		GeneratedItem item = generator.generate(a, b);
+		GeneratedItem item = generator.generate(a, b, List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem(folded, emoji, List.of(tag)));
 	}
@@ -132,7 +132,7 @@ class ChatClientItemGeneratorTest {
 	void accentedTagIsFolded() {
 		reply(item("Latte", "☕", quoted("café", "drink")));
 
-		GeneratedItem item = generator.generate("coffee", "milk");
+		GeneratedItem item = generator.generate("coffee", "milk", List.of());
 
 		assertThat(item.tags()).containsExactly("cafe", "drink");
 	}
@@ -141,7 +141,7 @@ class ChatClientItemGeneratorTest {
 	void nonLatinNameIsRetriedOnceThenFails() {
 		reply(item("Москва", "🏙️", quoted("city")), item("Москва", "🏙️", quoted("city")));
 
-		assertThatThrownBy(() -> generator.generate("city", "snow"))
+		assertThatThrownBy(() -> generator.generate("city", "snow", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessageContaining("invalid item")
 				.satisfies(second -> {
@@ -159,7 +159,7 @@ class ChatClientItemGeneratorTest {
 		when(model.getOptions()).thenReturn(ChatOptions.builder().build());
 		when(model.call(any(Prompt.class))).thenThrow(failure);
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasCause(failure);
 	}
@@ -169,7 +169,7 @@ class ChatClientItemGeneratorTest {
 	void unusableReplyBecomesItemGenerationException(String reply) {
 		reply(reply);
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class);
 	}
 
@@ -178,7 +178,7 @@ class ChatClientItemGeneratorTest {
 	void invalidItemBecomesItemGenerationException(String rule, String json, String property) {
 		reply(json);
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessageContaining("invalid item")
 				.cause()
@@ -191,7 +191,7 @@ class ChatClientItemGeneratorTest {
 		String tag = "a".repeat(30);
 		reply(item("a".repeat(50), "💨".repeat(8), quoted(tag, tag, tag, tag, tag)));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item.name()).hasSize(50);
 		assertThat(item.emoji()).hasSize(16);
@@ -202,7 +202,7 @@ class ChatClientItemGeneratorTest {
 	void invalidResultIsRetriedOnce(CapturedOutput output) {
 		reply(item(" ", "💨", quoted("gas")), item("Steam", "💨", quoted("gas")));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item.name()).isEqualTo("Steam");
 		assertThat(output).contains("WARN", "AI result generation failed for fire + water; retrying");
@@ -216,7 +216,7 @@ class ChatClientItemGeneratorTest {
 				.thenThrow(new RuntimeException("503 from provider"))
 				.thenReturn(response(item("Steam", "💨", quoted("gas"))));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item.name()).isEqualTo("Steam");
 		verify(model, times(2)).call(any(Prompt.class));
@@ -226,7 +226,7 @@ class ChatClientItemGeneratorTest {
 	void secondFailureIsThrownWithTheFirstAttached() {
 		reply(item(" ", "💨", quoted("gas")), "not json");
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessageContaining("AI call failed")
 				.satisfies(second -> assertThat(second.getSuppressed())
@@ -239,7 +239,7 @@ class ChatClientItemGeneratorTest {
 	void invalidResultTwiceIsThrownWithBothReasons() {
 		reply(item(" ", "💨", quoted("gas")), item("Steam", " ", quoted("gas")));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessageContaining("invalid item")
 				.satisfies(second -> {

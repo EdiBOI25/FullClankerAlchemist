@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -55,7 +56,7 @@ public class ChatClientItemGenerator {
 		this.validator = validator;
 	}
 
-	public GeneratedItem generate(String nameA, String nameB) {
+	public GeneratedItem generate(String nameA, String nameB, List<String> similar) {
 		long started = System.nanoTime();
 		GeneratedItem generated;
 		try {
