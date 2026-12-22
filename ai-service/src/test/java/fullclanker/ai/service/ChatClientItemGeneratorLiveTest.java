@@ -73,6 +73,18 @@ class ChatClientItemGeneratorLiveTest {
 	}
 
 	@Test
+	void similarItemThatIsClearlyTheResultIsReused() {
+		assertThat(generator.generate("fire", "water", List.of()).name()).as("Name without similar items").isNotEqualTo("Water Vapor");
+
+		assertThat(generator.generate("fire", "water", List.of("Water Vapor")).name()).as("Name with similar items").isEqualTo("Water Vapor");
+	}
+
+	@Test
+	void unrelatedSimilarItemsAreNotReused() {
+		assertThat(generator.generate("fire", "water", List.of("Dragon", "Castle")).name()).isNotIn("Dragon", "Castle");
+	}
+
+	@Test
 	void judgeRejectsAnItemUnrelatedToThePair() {
 		assertThat(fitsThePair("fire", "water", new GeneratedItem("Tax Return", "🧾", List.of("paper", "office")))).isFalse();
 	}
