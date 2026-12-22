@@ -254,7 +254,7 @@ class ChatStreamTest {
 	/** reason: guard; the 502 body's `combined` keeps a combine made before the model failed (ADR-0014). */
 	@Test
 	void modelFailureAfterACombineEndsWithAnErrorEventThatKeepsTheCombine() throws Exception {
-		when(generator.generate(anyString(), anyString())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		when(generator.generate(anyString(), anyString(), any())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
 		when(chatModel.stream(any(Prompt.class)))
 				.thenReturn(Flux.just(response(toolCall("combine", "{\"a\":\"water\",\"b\":\"earth\"}"))))
 				.thenReturn(Flux.error(new RuntimeException("Failed to generate content")));
@@ -333,7 +333,7 @@ class ChatStreamTest {
 
 	@Test
 	void toolRoundStreamsItsStatusAndCombineBetweenTokens() throws Exception {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		when(chatModel.stream(any(Prompt.class)))
 				.thenReturn(Flux.just(response(text("Let me combine those.")), response(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"))))
 				.thenReturn(Flux.just(response(text("You made ")), response(text("Steam!"))));
@@ -383,7 +383,7 @@ class ChatStreamTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void toolFailureEndsWithAServerErrorEvent(CapturedOutput output) throws Exception {
-		when(generator.generate(anyString(), anyString())).thenThrow(new IllegalStateException("unexpected"));
+		when(generator.generate(anyString(), anyString(), any())).thenThrow(new IllegalStateException("unexpected"));
 		when(chatModel.stream(any(Prompt.class)))
 				.thenReturn(Flux.just(response(toolCall("combine", "{\"a\":\"earth\",\"b\":\"air\"}"))))
 				.thenReturn(Flux.just(response(text("never sent"))));
@@ -438,7 +438,7 @@ class ChatStreamTest {
 	@ExtendWith(OutputCaptureExtension.class)
 	void disconnectDuringACombineInterruptsItAndStoresNothing(CapturedOutput output) throws Exception {
 		CountDownLatch interrupted = new CountDownLatch(1);
-		when(generator.generate(anyString(), anyString())).thenAnswer(invocation -> {
+		when(generator.generate(anyString(), anyString(), any())).thenAnswer(invocation -> {
 			try {
 				release.await(10, TimeUnit.SECONDS);
 			} catch (InterruptedException exception) {

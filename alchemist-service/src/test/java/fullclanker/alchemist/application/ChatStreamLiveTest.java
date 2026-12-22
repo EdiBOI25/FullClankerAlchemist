@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -58,7 +59,7 @@ class ChatStreamLiveTest {
 
 	@Test
 	void streamedCombineRunsTheToolAndReportsIt() {
-		when(generator.generate(anyString(), anyString())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate(anyString(), anyString(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 
 		List<ChatEvent> events = sendChat.stream(TestPlayer.USERNAME, "Please combine fire and water.", Tone.FRIENDLY)
 				.collectList()

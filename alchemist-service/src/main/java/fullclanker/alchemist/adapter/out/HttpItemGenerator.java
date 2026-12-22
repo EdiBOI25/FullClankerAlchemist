@@ -18,6 +18,7 @@ import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 
 @Component
@@ -35,7 +36,7 @@ public class HttpItemGenerator implements ItemGenerator {
 
 	/** Asks ai-service for the item, retrying once when it can't be reached, and validates the reply again. */
 	@Override
-	public GeneratedItem generate(String nameA, String nameB) {
+	public GeneratedItem generate(String nameA, String nameB, List<String> similar) {
 		long started = System.nanoTime();
 		GeneratedItem item;
 		try {

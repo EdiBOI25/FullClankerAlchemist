@@ -87,7 +87,7 @@ public class CombineService implements CombineItems {
 	}
 
 	private CombineResult generate(User user, Item left, Item right) {
-		GeneratedItem generated = generator.generate(left.getName(), right.getName());
+		GeneratedItem generated = generator.generate(left.getName(), right.getName(), List.of());
 		CombineResult combined = transactions.execute(status -> {
 			Optional<Recipe> existingRecipe = recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId());
 			if (existingRecipe.isPresent()) {

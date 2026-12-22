@@ -145,7 +145,7 @@ class CombineServiceTest {
 	void unknownPairGeneratesTheItemAndSavesTheRecipe() {
 		Item ice = saveOwnedItem("ice", "🧊");
 		Item lava = saveOwnedItem("lava", "🌋");
-		when(generator.generate("ice", "lava")).thenReturn(new GeneratedItem(" Obsidian ", "🪨", List.of("volcanic")));
+		when(generator.generate("ice", "lava", List.of())).thenReturn(new GeneratedItem(" Obsidian ", "🪨", List.of("volcanic")));
 
 		CombineResult result = combine.combine(PLAYER, "lava", "ice");
 		em.flush();
@@ -160,12 +160,12 @@ class CombineServiceTest {
 				.containsExactly("volcanic");
 		assertThat(recipes.findByItemA_IdAndItemB_Id(ice.getId(), lava.getId()))
 				.hasValueSatisfying(recipe -> assertThat(recipe.getResult().getName()).isEqualTo("Obsidian"));
-		verify(generator).generate("ice", "lava");
+		verify(generator).generate("ice", "lava", List.of());
 	}
 
 	@Test
 	void sameUnknownPairStillComesFromTheDb() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		em.flush();
 		em.clear();
@@ -175,12 +175,12 @@ class CombineServiceTest {
 		assertThat(again.firstDiscovery()).isFalse();
 		assertThat(again.newForUser()).isFalse();
 		assertThat(again.item().name()).isEqualTo("Steam");
-		verify(generator, times(1)).generate(any(), any());
+		verify(generator, times(1)).generate(any(), any(), any());
 	}
 
 	@Test
 	void generatedTagsAreTrimmedAndLowercased() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of(" Volcanic ")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of(" Volcanic ")));
 
 		combine.combine(PLAYER, "fire", "earth");
 
@@ -190,7 +190,7 @@ class CombineServiceTest {
 	@Test
 	void existingTagIsReused() {
 		long tagCount = tags.count();
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of(" Hot ")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of(" Hot ")));
 
 		combine.combine(PLAYER, "fire", "earth");
 
@@ -201,7 +201,7 @@ class CombineServiceTest {
 	@Test
 	void duplicateTagIsSavedOnce() {
 		long tagCount = tags.count();
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of("glow", "Glow ")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Magma", "🌋", List.of("glow", "Glow ")));
 
 		combine.combine(PLAYER, "fire", "earth");
 
@@ -215,7 +215,7 @@ class CombineServiceTest {
 		Item ice = saveOwnedItem("ice", "🧊");
 		Item lava = saveOwnedItem("lava", "🌋");
 		long itemCount = items.count();
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem(" STEAM ", "💨", List.of("vapor")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem(" STEAM ", "💨", List.of("vapor")));
 
 		CombineResult result = combine.combine(PLAYER, "ice", "lava");
 		em.flush();
@@ -233,7 +233,7 @@ class CombineServiceTest {
 	void reusedItemKeepsItsEmojiAndTags() {
 		items.saveAndFlush(new Item("steam", "🌫️", Set.of(tags.findByName("gas").orElseThrow())));
 		long tagCount = tags.count();
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("vapor")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("vapor")));
 
 		CombineResult result = combine.combine(PLAYER, "fire", "water");
 
@@ -249,7 +249,7 @@ class CombineServiceTest {
 		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
 		Item air = items.findByNameIgnoreCase("air").orElseThrow();
 		long itemCount = items.count();
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Fire", "🔥", List.of("hot")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Fire", "🔥", List.of("hot")));
 
 		CombineResult result = combine.combine(PLAYER, "fire", "air");
 
@@ -267,7 +267,7 @@ class CombineServiceTest {
 		Item air = items.findByNameIgnoreCase("air").orElseThrow();
 		long itemCount = items.count();
 		RuntimeException failure = new RuntimeException("AI down");
-		when(generator.generate(any(), any())).thenThrow(failure);
+		when(generator.generate(any(), any(), any())).thenThrow(failure);
 
 		assertThatThrownBy(() -> combine.combine(PLAYER, "fire", "air")).isSameAs(failure);
 		assertThat(items.count()).isEqualTo(itemCount);
@@ -289,7 +289,7 @@ class CombineServiceTest {
 
 	@Test
 	void newItemJoinsTheCollection() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
 		combine.combine(PLAYER, "fire", "water");
 
@@ -298,7 +298,7 @@ class CombineServiceTest {
 
 	@Test
 	void pairDiscoveredByAnotherUserGivesTheItemWithoutCallingTheAi() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		em.flush();
 		em.clear();
@@ -309,12 +309,12 @@ class CombineServiceTest {
 		assertThat(result.firstDiscovery()).isFalse();
 		assertThat(result.newForUser()).isTrue();
 		assertThat(collectionRows(OTHER, "steam")).isEqualTo(1);
-		verify(generator, times(1)).generate(any(), any());
+		verify(generator, times(1)).generate(any(), any(), any());
 	}
 
 	@Test
 	void knownPairWhoseResultWasAddedSinceTheOwnershipCheckIsNotNewForUser() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		User other = users.findByUsernameIgnoreCase(OTHER).orElseThrow();
 		Item steam = items.findByNameIgnoreCase("steam").orElseThrow();
@@ -329,7 +329,7 @@ class CombineServiceTest {
 
 	@Test
 	void newItemAndRecipeAreDiscoveredByTheCombiningUser() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
 		combine.combine(PLAYER, "fire", "water");
 		em.flush();
@@ -341,7 +341,7 @@ class CombineServiceTest {
 
 	@Test
 	void anotherUserCombiningAKnownPairKeepsTheFirstDiscoverer() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		em.flush();
 		em.clear();
@@ -356,10 +356,10 @@ class CombineServiceTest {
 
 	@Test
 	void newPairGivingAnExistingItemKeepsTheItemDiscovererAndGivesTheRecipeToTheUser() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		combine.combine(PLAYER, "fire", "water");
 		saveItemOwnedBy(OTHER, "lava", "🌋");
-		when(generator.generate("water", "lava")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate("water", "lava", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 		em.flush();
 		em.clear();
 
@@ -374,7 +374,7 @@ class CombineServiceTest {
 
 	@Test
 	void sameCombineTwiceAddsTheItemOnce() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
 		combine.combine(PLAYER, "fire", "water");
 		combine.combine(PLAYER, "fire", "water");

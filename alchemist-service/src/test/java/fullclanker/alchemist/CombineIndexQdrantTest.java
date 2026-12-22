@@ -49,7 +49,7 @@ class CombineIndexQdrantTest {
 	void newItemFromACombineIsIndexed() {
 		itemSearch.recreate();
 		assertThat(itemSearch.count()).isEqualTo(OptionalLong.of(0));
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
 		assertThat(mvc.post().uri("/combine")
 				.contentType(MediaType.APPLICATION_JSON)

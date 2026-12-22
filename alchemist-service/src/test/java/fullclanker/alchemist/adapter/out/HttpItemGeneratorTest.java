@@ -67,7 +67,7 @@ class HttpItemGeneratorTest {
 						""", JsonCompareMode.STRICT))
 				.andRespond(withSuccess(item("Steam", "💨", quoted("gas", "hot")), MediaType.APPLICATION_JSON));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		assertThat(output).contains("INFO", "Generated item for fire + water -> Steam (duration=");
@@ -82,7 +82,7 @@ class HttpItemGeneratorTest {
 								{"status": 502, "detail": "provider secret detail"}
 								"""));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI call failed for fire + water")
 				.hasCauseInstanceOf(RestClientResponseException.class);
@@ -93,7 +93,7 @@ class HttpItemGeneratorTest {
 	void otherErrorStatusBecomesItemGenerationException(HttpStatus status) {
 		server.expect(requestTo("http://ai-service/generate")).andRespond(withStatus(status));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI call failed for fire + water");
 	}
@@ -102,7 +102,7 @@ class HttpItemGeneratorTest {
 	void emptyReplyBecomesItemGenerationException() {
 		server.expect(requestTo("http://ai-service/generate")).andRespond(withSuccess());
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI returned no item for fire + water");
 	}
@@ -112,7 +112,7 @@ class HttpItemGeneratorTest {
 		server.expect(requestTo("http://ai-service/generate"))
 				.andRespond(withSuccess("null", MediaType.APPLICATION_JSON));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI returned no item for fire + water");
 	}
@@ -122,7 +122,7 @@ class HttpItemGeneratorTest {
 		server.expect(ExpectedCount.once(), requestTo("http://ai-service/generate"))
 				.andRespond(withException(new HttpTimeoutException("Request cancelled")));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI call failed for fire + water")
 				.hasRootCauseInstanceOf(HttpTimeoutException.class);
@@ -135,7 +135,7 @@ class HttpItemGeneratorTest {
 		server.expect(requestTo("http://ai-service/generate"))
 				.andRespond(withSuccess(item("Steam", "💨", quoted("gas")), MediaType.APPLICATION_JSON));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem("Steam", "💨", List.of("gas")));
 		assertThat(output).contains("WARN", "AI service unavailable for fire + water; retrying");
@@ -146,7 +146,7 @@ class HttpItemGeneratorTest {
 	void unreachableTwiceBecomesAiServiceUnavailableExceptionAfterTwoRequests(String reason, IOException failure) {
 		server.expect(ExpectedCount.twice(), requestTo("http://ai-service/generate")).andRespond(withException(failure));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(AiServiceUnavailableException.class)
 				.hasMessage("AI service is unavailable for fire + water, try again later")
 				.satisfies(second -> assertThat(second.getSuppressed())
@@ -163,7 +163,7 @@ class HttpItemGeneratorTest {
 				.andRespond(withException(new ConnectException("Connection refused")));
 		server.expect(requestTo("http://ai-service/generate")).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI call failed for fire + water");
 	}
@@ -189,7 +189,7 @@ class HttpItemGeneratorTest {
 		server.expect(requestTo("http://ai-service/generate"))
 				.andRespond(withSuccess(reply, MediaType.APPLICATION_JSON));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI call failed for fire + water");
 	}
@@ -200,7 +200,7 @@ class HttpItemGeneratorTest {
 		server.expect(requestTo("http://ai-service/generate"))
 				.andRespond(withSuccess(json, MediaType.APPLICATION_JSON));
 
-		assertThatThrownBy(() -> generator.generate("fire", "water"))
+		assertThatThrownBy(() -> generator.generate("fire", "water", List.of()))
 				.isInstanceOf(ItemGenerationException.class)
 				.hasMessage("AI returned an invalid item for fire + water")
 				.cause()
@@ -215,7 +215,7 @@ class HttpItemGeneratorTest {
 				.andRespond(withSuccess(item("a".repeat(50), "💨".repeat(8), quoted(tag, tag, tag, tag, tag)),
 						MediaType.APPLICATION_JSON));
 
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item.name()).hasSize(50);
 		assertThat(item.emoji()).hasSize(16);

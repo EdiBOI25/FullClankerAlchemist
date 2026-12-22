@@ -235,7 +235,7 @@ class ChatConcurrencyTest {
 	/** reason: guard; a lock not released in finally would block the next message. */
 	@Test
 	void toolFailureReleasesTheLock() throws Exception {
-		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		when(generator.generate("fire", "water", List.of())).thenThrow(new IllegalStateException("unexpected"));
 		when(chatModel.call(any(Prompt.class)))
 				.thenReturn(new ChatResponse(List.of(new Generation(AssistantMessage.builder().content("")
 						.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", "combine",

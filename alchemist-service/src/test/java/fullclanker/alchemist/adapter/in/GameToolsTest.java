@@ -304,7 +304,7 @@ class GameToolsTest {
 
 	@Test
 	void combiningANewPairAddsTheResultAndCollectsIt() {
-		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		when(generator.generate("water", "earth", List.of())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
 		CombineResult result = combineResult(tools.combine("Earth", " water ", contextOf(turn)));
@@ -364,7 +364,7 @@ class GameToolsTest {
 
 	@Test
 	void anAiServiceThatIsDownIsReportedAndChangesNothing() {
-		when(generator.generate("water", "earth")).thenThrow(new AiServiceUnavailableException(
+		when(generator.generate("water", "earth", List.of())).thenThrow(new AiServiceUnavailableException(
 				"AI service is unavailable for water + earth, try again later", new RuntimeException("refused")));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
@@ -376,7 +376,7 @@ class GameToolsTest {
 
 	@Test
 	void anAiErrorIsReportedAndChangesNothing() {
-		when(generator.generate("water", "earth"))
+		when(generator.generate("water", "earth", List.of()))
 				.thenThrow(new ItemGenerationException("AI call failed for water + earth"));
 		ChatTurn turn = new ChatTurn(PLAYER);
 
@@ -436,7 +436,7 @@ class GameToolsTest {
 
 	@Test
 	void combiningChangesOnlyTheTurnsUsersCollection() {
-		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		when(generator.generate("water", "earth", List.of())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
 
 		combineResult(tools.combine("water", "earth", contextOf(OTHER)));
 
@@ -685,7 +685,7 @@ class GameToolsTest {
 
 	@Test
 	void theModelsJsonArgumentsReachTheToolAndErrorsComeBackAsJson() {
-		when(generator.generate("water", "earth")).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
+		when(generator.generate("water", "earth", List.of())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid", "wet")));
 
 		assertThat(callback("list_items").call("{\"scope\":\"mine\",\"tags\":[\"hot\"]}", contextOf(PLAYER)))
 				.contains("\"name\":\"fire\"", "\"name\":\"steam\"")

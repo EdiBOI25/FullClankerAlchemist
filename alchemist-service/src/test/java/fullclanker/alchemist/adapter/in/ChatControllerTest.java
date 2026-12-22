@@ -153,7 +153,7 @@ class ChatControllerTest {
 
 	@Test
 	void combineToolCallPutsItsResultInCombined() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("Fire meets water: you made Steam!"));
 
 		var body = assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk().bodyJson();
@@ -178,7 +178,7 @@ class ChatControllerTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void failedCombineHasEmptyCombinedButIsLoggedAsRun(CapturedOutput output) {
-		when(generator.generate("fire", "water")).thenThrow(new ItemGenerationException("AI call failed for fire + water"));
+		when(generator.generate("fire", "water", List.of())).thenThrow(new ItemGenerationException("AI call failed for fire + water"));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"),
 				text("The fire and water fizzled out, try again later."));
 
@@ -219,7 +219,7 @@ class ChatControllerTest {
 
 	@Test
 	void modelFailureAfterACombineStillReturnsTheCombine() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		when(chatModel.call(any(Prompt.class)))
 				.thenReturn(response(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
 				.thenThrow(new RuntimeException("Failed to generate content"));
@@ -281,7 +281,7 @@ class ChatControllerTest {
 
 	@Test
 	void unexpectedToolFailureIsNotReportedAsAModelFailure() {
-		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		when(generator.generate("fire", "water", List.of())).thenThrow(new IllegalStateException("unexpected"));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
 
 		assertThat(chat("{\"message\":\"combine fire and water\"}"))
@@ -292,7 +292,7 @@ class ChatControllerTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void toolFailureIsLoggedAsAnErrorWithTheToolsMessage(CapturedOutput output) {
-		when(generator.generate("fire", "water")).thenThrow(new IllegalStateException("unexpected"));
+		when(generator.generate("fire", "water", List.of())).thenThrow(new IllegalStateException("unexpected"));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("unused"));
 
 		assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatus(500);
@@ -336,7 +336,7 @@ class ChatControllerTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void messageIsLoggedWithItsMetadataButNotItsText(CapturedOutput output) {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("Fire meets water: you made Steam!"));
 
 		assertThat(chat("{\"message\":\"please combine fire and water\",\"tone\":\"wizard\"}")).hasStatusOk();
@@ -403,7 +403,7 @@ class ChatControllerTest {
 
 	@Test
 	void messageWithAToolCallStoresOnlyTheMessageAndTheFinalReply() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		replies(toolCall("combine", "{\"a\":\"fire\",\"b\":\"water\"}"), text("You made Steam!"));
 		assertThat(chat("{\"message\":\"combine fire and water\"}")).hasStatusOk();
 
@@ -419,7 +419,7 @@ class ChatControllerTest {
 	/** reason: guard on Spring AI's tool loop and future streaming code. */
 	@Test
 	void toolStepTextIsNeitherReturnedNorRemembered() {
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 		AssistantMessage toolStep = AssistantMessage.builder().content("Let me combine those.")
 				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", "combine", "{\"a\":\"fire\",\"b\":\"water\"}")))
 				.build();
