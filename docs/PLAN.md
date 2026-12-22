@@ -62,7 +62,7 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #113 feat: `GET /items/search?q=&scope=` (e.g. "something hot")
 - [x] #114 feat: `search_items` tool for chat
 - [x] #115 feat: `ai-service` can reuse a similar existing item
-- [ ] #116 feat: combine sends similar items to `ai-service`; combine still works when Qdrant or Ollama is down
+- [x] #116 feat: combine sends similar items to `ai-service`; combine still works when Qdrant or Ollama is down
 
 ## Phase 8 – MCP server
 - [ ] chore: spike: can an MCP tool read the request's `Authorization` header?
