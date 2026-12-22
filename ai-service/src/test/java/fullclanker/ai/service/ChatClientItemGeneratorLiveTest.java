@@ -57,7 +57,7 @@ class ChatClientItemGeneratorLiveTest {
 
 	@Test
 	void realModelReturnsNameTagsAndEmoji() {
-		GeneratedItem item = generator.generate("fire", "water");
+		GeneratedItem item = generator.generate("fire", "water", List.of());
 
 		assertThat(item.name()).isNotBlank();
 		assertThat(item.tags()).isNotEmpty();
@@ -67,9 +67,21 @@ class ChatClientItemGeneratorLiveTest {
 	@ParameterizedTest
 	@CsvSource({"fire, water", "earth, earth", "Dragon, Library"})
 	void generatedItemFitsThePair(String a, String b) {
-		GeneratedItem item = generator.generate(a, b);
+		GeneratedItem item = generator.generate(a, b, List.of());
 
 		assertThat(fitsThePair(a, b, item)).as("%s + %s fits: %s", a, b, item).isTrue();
+	}
+
+	@Test
+	void similarItemThatIsClearlyTheResultIsReused() {
+		assertThat(generator.generate("fire", "water", List.of()).name()).as("Name without similar items").isNotEqualTo("Water Vapor");
+
+		assertThat(generator.generate("fire", "water", List.of("Water Vapor")).name()).as("Name with similar items").isEqualTo("Water Vapor");
+	}
+
+	@Test
+	void unrelatedSimilarItemsAreNotReused() {
+		assertThat(generator.generate("fire", "water", List.of("Dragon", "Castle")).name()).isNotIn("Dragon", "Castle");
 	}
 
 	@Test

@@ -19,7 +19,7 @@ public class GenerateController {
 
 	@PostMapping("/generate")
 	public GeneratedItem generate(@Valid @RequestBody GenerateRequest request) {
-		return generator.generate(request.a(), request.b());
+		return generator.generate(request.a(), request.b(), request.similar());
 	}
 
 }

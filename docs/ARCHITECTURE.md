@@ -169,7 +169,7 @@ Users arrive in the accounts phase (until then the collection is every item), st
 
 ## Prompts
 
-Prompt text lives in `src/main/resources/prompts/` of the service that calls the model (`ai-service`: combine, `alchemist-service`: chat), one StringTemplate file per role: `<feature>-system.st` (who the model is, the rules) and `<feature>-user.st` (the input, with `{placeholders}`).
+Prompt text lives in `src/main/resources/prompts/` of the service that calls the model (`ai-service`: combine, `alchemist-service`: chat), one StringTemplate file per role: `<feature>-system.st` (who the model is, the rules) and `<feature>-user.st` (the input, with `{placeholders}`). A variant of a prompt gets a suffix: `item-generator-user-similar.st` is the combine input when there are similar items to offer.
 
 - Don't describe the output format: `.entity(...)` appends the JSON schema.
 - Escape literal `{` `}` (StringTemplate syntax).

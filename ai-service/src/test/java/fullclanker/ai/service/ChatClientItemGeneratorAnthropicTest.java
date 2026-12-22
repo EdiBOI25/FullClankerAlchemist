@@ -48,7 +48,7 @@ class ChatClientItemGeneratorAnthropicTest {
 		claudeReplies(thinkingBlock, """
 				{"type": "text", "text": "{\\"name\\": \\"Steam\\", \\"emoji\\": \\"💨\\", \\"tags\\": [\\"gas\\"]}"}""");
 
-		GeneratedItem item = generator().generate("fire", "water");
+		GeneratedItem item = generator().generate("fire", "water", List.of());
 
 		assertThat(item).isEqualTo(new GeneratedItem("Steam", "💨", List.of("gas")));
 		assertThat(requests).hasValue(1);

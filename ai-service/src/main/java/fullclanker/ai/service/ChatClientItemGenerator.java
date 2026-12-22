@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +27,7 @@ public class ChatClientItemGenerator {
 
 	private static final Resource SYSTEM_PROMPT = new ClassPathResource("prompts/item-generator-system.st");
 	private static final Resource USER_PROMPT = new ClassPathResource("prompts/item-generator-user.st");
+	private static final Resource USER_PROMPT_WITH_SIMILAR = new ClassPathResource("prompts/item-generator-user-similar.st");
 	private static final Pattern MARKS = Pattern.compile("\\p{M}+");
 	private static final Map<String, String> LETTERS = Map.ofEntries(
 			Map.entry("ß", "ss"), Map.entry("ẞ", "SS"),
@@ -55,15 +57,15 @@ public class ChatClientItemGenerator {
 		this.validator = validator;
 	}
 
-	public GeneratedItem generate(String nameA, String nameB) {
+	public GeneratedItem generate(String nameA, String nameB, List<String> similar) {
 		long started = System.nanoTime();
 		GeneratedItem generated;
 		try {
-			generated = attempt(nameA, nameB);
+			generated = attempt(nameA, nameB, similar);
 		} catch (ItemGenerationException first) {
 			log.warn("AI result generation failed for {} + {}; retrying", nameA, nameB, first);
 			try {
-				generated = attempt(nameA, nameB);
+				generated = attempt(nameA, nameB, similar);
 			} catch (ItemGenerationException second) {
 				second.addSuppressed(first);
 				throw second;
@@ -74,12 +76,14 @@ public class ChatClientItemGenerator {
 		return generated;
 	}
 
-	private GeneratedItem attempt(String nameA, String nameB) {
+	private GeneratedItem attempt(String nameA, String nameB, List<String> similar) {
+		Resource userPrompt = similar.isEmpty() ? USER_PROMPT : USER_PROMPT_WITH_SIMILAR;
 		GeneratedItem item;
 		try {
 			item = chat.prompt()
 					.system(SYSTEM_PROMPT)
-					.user(u -> u.text(USER_PROMPT).param("a", nameA).param("b", nameB))
+					.user(u -> u.text(userPrompt).param("a", nameA).param("b", nameB)
+							.param("similar", String.join(", ", similar)))
 					.call()
 					.entity(GeneratedItem.class, ChatClient.EntityParamSpec::useProviderStructuredOutput);
 		} catch (RuntimeException e) {
