@@ -7,12 +7,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -55,6 +57,44 @@ class GenerateControllerTest {
 				{"a":"%s","b":"%s"}
 				""".formatted(a, b)))
 				.hasStatusOk();
+	}
+
+	@Test
+	void similarNamesReachTheGeneratorInOrder() {
+		when(generator.generate("fire", "water", List.of("Water Vapor", "Hot Spring")))
+				.thenReturn(new GeneratedItem("Water Vapor", "💨", List.of("gas", "water")));
+
+		assertThat(post("""
+				{"a":"fire","b":"water","similar":["Water Vapor","Hot Spring"]}
+				"""))
+				.hasStatusOk()
+				.bodyJson().extractingPath("$.name").isEqualTo("Water Vapor");
+	}
+
+	@Test
+	void similarNamesAtTheLimitsAreAccepted() {
+		List<String> similar = Collections.nCopies(5, "s".repeat(50));
+		when(generator.generate("fire", "water", similar))
+				.thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "water")));
+
+		assertThat(post("""
+				{"a":"fire","b":"water","similar":["%s"]}
+				""".formatted(String.join("\",\"", similar))))
+				.hasStatusOk()
+				.bodyJson().extractingPath("$.name").isEqualTo("Steam");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"null", "[]"})
+	void nullOrEmptySimilarStillReturnsTheItem(String similar) {
+		when(generator.generate("fire", "water", List.of()))
+				.thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "water")));
+
+		assertThat(post("""
+				{"a":"fire","b":"water","similar":%s}
+				""".formatted(similar)))
+				.hasStatusOk()
+				.bodyJson().extractingPath("$.name").isEqualTo("Steam");
 	}
 
 	@Test
@@ -110,6 +150,18 @@ class GenerateControllerTest {
 				Arguments.of("b over 50 chars", """
 						{"a":"laser","b":"%s"}
 						""".formatted("b".repeat(51)), invalidFields),
+				Arguments.of("6 similar names", """
+						{"a":"fire","b":"water","similar":["Steam","Mist","Fog","Cloud","Geyser","Hot Spring"]}
+						""", invalidFields),
+				Arguments.of("blank similar name", """
+						{"a":"fire","b":"water","similar":["Water Vapor"," "]}
+						""", invalidFields),
+				Arguments.of("similar name over 50 chars", """
+						{"a":"fire","b":"water","similar":["%s"]}
+						""".formatted("s".repeat(51)), invalidFields),
+				Arguments.of("null similar name", """
+						{"a":"fire","b":"water","similar":["Water Vapor",null]}
+						""", invalidFields),
 				Arguments.of("empty body", "", invalidJson),
 				Arguments.of("invalid JSON", "{\"a\":", invalidJson));
 	}

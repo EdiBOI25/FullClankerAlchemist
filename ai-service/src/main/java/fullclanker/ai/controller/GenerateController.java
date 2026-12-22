@@ -8,8 +8,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
 @RestController
 public class GenerateController {
 
@@ -21,7 +19,7 @@ public class GenerateController {
 
 	@PostMapping("/generate")
 	public GeneratedItem generate(@Valid @RequestBody GenerateRequest request) {
-		return generator.generate(request.a(), request.b(), List.of());
+		return generator.generate(request.a(), request.b(), request.similar());
 	}
 
 }
