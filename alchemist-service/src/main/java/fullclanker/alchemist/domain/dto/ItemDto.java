@@ -17,4 +17,9 @@ public record ItemDto(Long id, String name, String emoji, String iconUrl, List<S
 		return new ItemDto(item.getId(), item.getName(), item.getEmoji(), item.getIconUrl(), tagNames, discoveredBy);
 	}
 
+	/** The text the item is indexed as, e.g. "Steam: gas, hot". */
+	public String indexText() {
+		return name + ": " + String.join(", ", tags);
+	}
+
 }

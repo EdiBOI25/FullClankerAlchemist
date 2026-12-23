@@ -152,9 +152,9 @@ class ChatServiceLiveTest {
 
 	@BeforeEach
 	void playerMadeAClockworkOwl() {
-		when(generator.generate("fire", "earth"))
+		when(generator.generate("fire", "earth", List.of()))
 				.thenReturn(new GeneratedItem("Whispering Lantern", "🏮", List.of("light")));
-		when(generator.generate("water", "Whispering Lantern"))
+		when(generator.generate("water", "Whispering Lantern", List.of()))
 				.thenReturn(new GeneratedItem("Clockwork Owl", "🦉", List.of("creature")));
 		createUser.create(new Credentials(PLAYER, "password1"), Role.USER);
 		combineItems.combine(PLAYER, "fire", "earth");
@@ -197,12 +197,12 @@ class ChatServiceLiveTest {
 
 	@Test
 	void romanianRequestCombinesTheEnglishNamesAndIsAnsweredInRomanian() {
-		when(generator.generate("fire", "water"))
+		when(generator.generate("fire", "water", List.of()))
 				.thenReturn(new GeneratedItem("Velvet Comet", "☄️", List.of("space")));
 
 		ChatReply reply = ask(COMBINE_IN_ROMANIAN, Tone.FRIENDLY);
 
-		verify(generator).generate("fire", "water");
+		verify(generator).generate("fire", "water", List.of());
 		assertThat(reply.combined()).singleElement()
 				.satisfies(combined -> assertThat(combined.item().name()).isEqualTo("Velvet Comet"));
 		assertThat(reply.reply()).contains("Velvet Comet");
@@ -300,9 +300,9 @@ class ChatServiceLiveTest {
 
 	/** Another player makes two items the player doesn't own. */
 	private void victorMakesAMoonCompass() {
-		when(generator.generate("fire", "water"))
+		when(generator.generate("fire", "water", List.of()))
 				.thenReturn(new GeneratedItem("Velvet Comet", "☄️", List.of("space")));
-		when(generator.generate("air", "Velvet Comet"))
+		when(generator.generate("air", "Velvet Comet", List.of()))
 				.thenReturn(new GeneratedItem("Moon Compass", "🧭", List.of("tool")));
 		createUser.create(new Credentials("victor", "password1"), Role.USER);
 		combineItems.combine("victor", "fire", "water");
@@ -312,7 +312,7 @@ class ChatServiceLiveTest {
 	/** The player makes victor's Velvet Comet from a new pair. */
 	private void victorMakesAMoonCompassThenPlayerRemakesTheComet() {
 		victorMakesAMoonCompass();
-		when(generator.generate("earth", "air"))
+		when(generator.generate("earth", "air", List.of()))
 				.thenReturn(new GeneratedItem("Velvet Comet", "☄️", List.of("space")));
 		combineItems.combine(PLAYER, "earth", "air");
 	}

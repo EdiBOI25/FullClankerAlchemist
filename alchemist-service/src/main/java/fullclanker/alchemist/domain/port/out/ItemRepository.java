@@ -29,4 +29,8 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 	@EntityGraph(attributePaths = {"tags", "discoveredBy"})
 	List<Item> findAllByIdIn(Collection<Long> ids);
 
+	/** The items no recipe makes any more, without the base items. */
+	@Query("select i.id from Item i where i.name not in :baseNames and i.id not in (select r.result.id from Recipe r)")
+	List<Long> findIdsWithoutRecipe(Collection<String> baseNames);
+
 }

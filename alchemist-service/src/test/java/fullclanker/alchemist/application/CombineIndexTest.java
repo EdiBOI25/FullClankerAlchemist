@@ -68,7 +68,7 @@ class CombineIndexTest {
 
 	@Test
 	void newItemIsIndexedOnce() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("hot", "gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("hot", "gas")));
 
 		combine.combine(PLAYER, "fire", "water");
 
@@ -82,7 +82,7 @@ class CombineIndexTest {
 
 	@Test
 	void reusedItemIsNotIndexed() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("water", "💧", List.of("fluid")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("water", "💧", List.of("fluid")));
 
 		combine.combine(PLAYER, "fire", "earth");
 
@@ -91,7 +91,7 @@ class CombineIndexTest {
 
 	@Test
 	void knownRecipeIsNotIndexedAgain() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Mud", "🟤", List.of("solid")));
 		combine.combine(PLAYER, "water", "earth");
 
 		combine.combine(OTHER, "earth", "water");
@@ -104,7 +104,7 @@ class CombineIndexTest {
 
 	@Test
 	void pairSavedMeanwhileByAnotherRequestIsNotIndexed() {
-		when(generator.generate(any(), any())).thenAnswer(call -> {
+		when(generator.generate(any(), any(), any())).thenAnswer(call -> {
 			saveRecipeByOther("earth", "air", "Dust");
 			return new GeneratedItem("Sand", "🏖️", List.of("solid"));
 		});
@@ -118,7 +118,7 @@ class CombineIndexTest {
 
 	@Test
 	void failedIndexingStillReturnsTheNewItem(CapturedOutput output) {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Smoke", "🌫️", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Smoke", "🌫️", List.of("gas")));
 		doThrow(new ItemSearchUnavailableException("Qdrant or Ollama failed: UNAVAILABLE"))
 				.when(itemSearch).add(any());
 
@@ -139,7 +139,7 @@ class CombineIndexTest {
 
 	@Test
 	void indexingRunsAfterTheTransactionEnds() {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Mist", "🌁", List.of("fluid")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Mist", "🌁", List.of("fluid")));
 		List<Boolean> transactionActive = new ArrayList<>();
 		doAnswer(call -> transactionActive.add(TransactionSynchronizationManager.isActualTransactionActive()))
 				.when(itemSearch).add(any());

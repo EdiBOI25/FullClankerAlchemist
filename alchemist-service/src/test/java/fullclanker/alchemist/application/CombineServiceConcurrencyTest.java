@@ -102,7 +102,7 @@ class CombineServiceConcurrencyTest {
 
 	@Test
 	void concurrentKnownCombinesByOneUserAddTheItemOnce() throws Exception {
-		when(generator.generate(any(), any())).thenReturn(new GeneratedItem("Smoke", "🌫️", List.of("gas")));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Smoke", "🌫️", List.of("gas")));
 		combine.combine(PLAYER, "fire", "air");
 		CyclicBarrier ready = new CyclicBarrier(2);
 		Callable<CombineResult> known = () -> {
@@ -131,7 +131,7 @@ class CombineServiceConcurrencyTest {
 	private List<CombineResult> assertOnlyOneCreates(String name, Callable<CombineResult> first,
 			Callable<CombineResult> second) throws Exception {
 		CyclicBarrier bothGenerated = new CyclicBarrier(2);
-		when(generator.generate(any(), any())).thenAnswer(call -> {
+		when(generator.generate(any(), any(), any())).thenAnswer(call -> {
 			bothGenerated.await(5, SECONDS);
 			return new GeneratedItem(name, "☁️", List.of("gas"));
 		});

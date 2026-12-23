@@ -206,7 +206,7 @@ public class QdrantItemSearch implements ItemSearch {
 	private static Document toDocument(ItemDto item) {
 		return Document.builder()
 				.id(UUID.nameUUIDFromBytes(("item:" + item.id()).getBytes(StandardCharsets.UTF_8)).toString())
-				.text(item.name() + ": " + String.join(", ", item.tags()))
+				.text(item.indexText())
 				.metadata(ITEM_ID, String.valueOf(item.id()))
 				.build();
 	}

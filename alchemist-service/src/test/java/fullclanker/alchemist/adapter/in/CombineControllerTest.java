@@ -80,7 +80,7 @@ class CombineControllerTest {
 	@Test
 	void newItemNamesItsDiscovererAsStored() {
 		createUser.create(new Credentials("MixedCase", TestPlayer.PASSWORD), Role.USER);
-		when(generator.generate("fire", "water")).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
+		when(generator.generate("fire", "water", List.of())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")));
 
 		assertThat(mvc.post().uri("/combine")
 				.header(HttpHeaders.AUTHORIZATION, TestPlayer.basicAuth("mixedcase"))
@@ -151,7 +151,7 @@ class CombineControllerTest {
 	@Test
 	void repeatedAiFailureReturnsBadGatewayProblem() {
 		ConstraintViolationException cause = new ConstraintViolationException(Set.of());
-		when(generator.generate(any(), any()))
+		when(generator.generate(any(), any(), any()))
 				.thenThrow(new ItemGenerationException("AI returned an invalid item", cause));
 
 		var response = assertThat(mvc.post().uri("/combine")
@@ -164,12 +164,12 @@ class CombineControllerTest {
 				.bodyJson();
 
 		response.extractingPath("$.status").isEqualTo(502);
-		verify(generator).generate("fire", "water");
+		verify(generator).generate("fire", "water", List.of());
 	}
 
 	@Test
 	void unavailableAiServiceReturnsServiceUnavailableProblem() {
-		when(generator.generate(any(), any())).thenThrow(new AiServiceUnavailableException(
+		when(generator.generate(any(), any(), any())).thenThrow(new AiServiceUnavailableException(
 				"AI service is unavailable for fire + water, try again later", new RuntimeException("refused")));
 
 		var response = assertThat(mvc.post().uri("/combine")
@@ -251,7 +251,7 @@ class CombineControllerTest {
 		createUser.create(new Credentials("boss", TestPlayer.PASSWORD), Role.ADMIN);
 		Item fire = items.findByNameIgnoreCase("fire").orElseThrow();
 		Item water = items.findByNameIgnoreCase("water").orElseThrow();
-		when(generator.generate("fire", "water"))
+		when(generator.generate("fire", "water", List.of()))
 				.thenReturn(new GeneratedItem("Steam", "💨", List.of("gas")))
 				.thenReturn(new GeneratedItem("Mist", "🌫️", List.of("weather")));
 
@@ -265,7 +265,7 @@ class CombineControllerTest {
 		var again = assertThat(combineFireAndWater()).hasStatusOk().bodyJson();
 		again.extractingPath("$.item.name").isEqualTo("Mist");
 		again.extractingPath("$.firstDiscovery").isEqualTo(true);
-		verify(generator, times(2)).generate("fire", "water");
+		verify(generator, times(2)).generate("fire", "water", List.of());
 		assertThat(recipes.findByItemA_IdAndItemB_Id(fire.getId(), water.getId()).orElseThrow().getResult().getName())
 				.isEqualTo("Mist");
 		assertThat(mvc.get().uri("/items"))

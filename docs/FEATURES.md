@@ -20,8 +20,8 @@
 
 - [x] Allow for "unreal" items - fantasy, sci-fi etc.
 - [x] AI is called only for new pairs; known pairs come from the DB, whoever tried them first
-- [ ] No duplicate items (case-insensitive names); AI reuses similar existing items
-- [ ] If the AI service is down, known pairs still merge; if Qdrant or Ollama is down, merging works without similar items
+- [x] No duplicate items (case-insensitive names); AI reuses similar existing items
+- [x] If the AI service is down, known pairs still merge; if Qdrant or Ollama is down, merging works without similar items
 - [ ] If the icon service is down, the merge still works (emoji fallback)
 - [x] API keys come from environment variables, never committed
 - [x] Data survives app restarts
@@ -39,7 +39,7 @@ From the teacher, see [teacher-requirements.txt](teacher-requirements.txt):
 - [x] **Mark 5:** Spring AI with at least one AI service; microservices architecture ([ADR-0010](adr/0010-microservices.md))
 - [x] **Mark 6:** validation of at least 10 fields (we validate every input), at least 10 unit tests with at least one mocked dependency, Docker with a `compose.yaml` running several containers
 - [x] **Mark 7:** context-aware, parameterized AI: chat remembers previous messages and answers in a chosen tone or role
-- [ ] **Mark 8:** RAG pipeline with Spring AI and Qdrant ([ADR-0018](adr/0018-rag-qdrant-ollama.md))
+- [x] **Mark 8:** RAG pipeline with Spring AI and Qdrant ([ADR-0018](adr/0018-rag-qdrant-ollama.md))
 - [x] **Mark 9:** Spring Security: sign up, login, logout, roles ([ADR-0011](adr/0011-accounts-and-per-user-collections.md))
 - [ ] **Mark 10:** MCP server
 
