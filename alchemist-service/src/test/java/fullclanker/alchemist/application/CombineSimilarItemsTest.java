@@ -6,12 +6,16 @@ import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemMatch;
 import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
 import fullclanker.alchemist.domain.model.Item;
+import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.port.in.CombineItems;
+import fullclanker.alchemist.domain.port.in.DeleteRecipe;
 import fullclanker.alchemist.domain.port.out.ItemGenerator;
 import fullclanker.alchemist.domain.port.out.ItemRepository;
 import fullclanker.alchemist.domain.port.out.ItemSearch;
+import fullclanker.alchemist.domain.port.out.RecipeRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -20,12 +24,16 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,11 +53,19 @@ class CombineSimilarItemsTest {
 	@Autowired
 	private ItemRepository items;
 
+	@Autowired
+	private RecipeRepository recipes;
+
+	@Autowired
+	private DeleteRecipe deleteRecipe;
+
 	@MockitoBean
 	private ItemGenerator generator;
 
 	@MockitoBean
 	private ItemSearch itemSearch;
+
+	private final ArgumentCaptor<Collection<Long>> excludedIds = ArgumentCaptor.captor();
 
 	@Test
 	void similarNamesAreSentBestFirstWithoutTheInputs() {
@@ -57,13 +73,13 @@ class CombineSimilarItemsTest {
 		Long water = idOf("water");
 		Long geyser = save("Geyser", "⛲");
 		Long hotSpring = save("Hot Spring", "♨️");
-		when(itemSearch.search("fire: hot; water: fluid", null, List.of(fire, water), 5))
-				.thenReturn(List.of(new ItemMatch(hotSpring, 0.61), new ItemMatch(geyser, 0.52)));
+		searchRanks(new ItemMatch(hotSpring, 0.61), new ItemMatch(geyser, 0.52));
 		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Steam", "💨", List.of("gas", "hot")));
 
 		combine.combine(PLAYER, "water", "fire");
 
-		verify(itemSearch).search("fire: hot; water: fluid", null, List.of(fire, water), 5);
+		verify(itemSearch).search(eq("fire: hot; water: fluid"), isNull(), excludedIds.capture(), eq(5));
+		assertThat(excludedIds.getValue()).startsWith(fire, water);
 		verify(generator).generate("fire", "water", List.of("Hot Spring", "Geyser"));
 	}
 
@@ -90,6 +106,36 @@ class CombineSimilarItemsTest {
 		combine.combine(PLAYER, "fire", "earth");
 
 		verify(generator).generate("fire", "earth", List.of("Volcano"));
+	}
+
+	@Test
+	void resultsOfDeletedRecipesAreNotOfferedAndTakeNoPlaceFromOthers() {
+		when(generator.generate(any(), any(), any()))
+				.thenReturn(new GeneratedItem("Toaster", "🍞", List.of("metal")))
+				.thenReturn(new GeneratedItem("Dust", "🌫️", List.of("dry")));
+		Long toaster = combine.combine(PLAYER, "earth", "air").item().id();
+		searchRanks(new ItemMatch(toaster, 0.7),
+				new ItemMatch(saveWithoutRecipe("Trombone", "🎺"), 0.69),
+				new ItemMatch(saveWithoutRecipe("Umbrella", "☂️"), 0.68),
+				new ItemMatch(saveWithoutRecipe("Keyboard", "⌨️"), 0.67),
+				new ItemMatch(saveWithoutRecipe("Sock", "🧦"), 0.66),
+				new ItemMatch(save("Sandstorm", "🏜️"), 0.6));
+		deleteRecipe.delete(recipes.findByItemA_IdAndItemB_Id(idOf("earth"), idOf("air")).orElseThrow().getId(), "admin");
+
+		CombineResult again = combine.combine(PLAYER, "earth", "air");
+
+		assertThat(again.item().name()).isEqualTo("Dust");
+		verify(generator).generate("earth", "air", List.of("Sandstorm"));
+	}
+
+	@Test
+	void baseItemIsOfferedThoughNoRecipeMakesIt() {
+		searchRanks(new ItemMatch(idOf("fire"), 0.5));
+		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Wind", "🌬️", List.of("gas")));
+
+		combine.combine(PLAYER, "air", "air");
+
+		verify(generator).generate("air", "air", List.of("fire"));
 	}
 
 	@Test
@@ -129,20 +175,37 @@ class CombineSimilarItemsTest {
 	void itemCombinedWithItselfSearchesWithBothInputs() {
 		Long water = idOf("water");
 		Long pond = save("Pond", "🦆");
-		when(itemSearch.search("water: fluid; water: fluid", null, List.of(water, water), 5))
-				.thenReturn(List.of(new ItemMatch(pond, 0.55)));
+		searchRanks(new ItemMatch(pond, 0.55));
 		when(generator.generate(any(), any(), any())).thenReturn(new GeneratedItem("Lake", "🏞️", List.of("fluid")));
 
 		combine.combine(PLAYER, "water", "water");
 
+		verify(itemSearch).search(eq("water: fluid; water: fluid"), isNull(), excludedIds.capture(), eq(5));
+		assertThat(excludedIds.getValue()).startsWith(water, water);
 		verify(generator).generate("water", "water", List.of("Pond"));
+	}
+
+	/** The search finds these, best first, minus the excluded ones and cut to its limit. */
+	private void searchRanks(ItemMatch... ranking) {
+		when(itemSearch.search(any(), any(), any(), anyInt())).thenAnswer(call -> {
+			Collection<Long> excluded = call.getArgument(2);
+			int limit = call.getArgument(3);
+			return Stream.of(ranking).filter(match -> !excluded.contains(match.itemId())).limit(limit).toList();
+		});
 	}
 
 	private Long idOf(String name) {
 		return items.findByNameIgnoreCase(name).orElseThrow().getId();
 	}
 
+	/** Saves the item with a recipe that makes it. */
 	private Long save(String name, String emoji) {
+		Item item = items.save(new Item(name, emoji, Set.of()));
+		recipes.save(new Recipe(item, item, item));
+		return item.getId();
+	}
+
+	private Long saveWithoutRecipe(String name, String emoji) {
 		return items.save(new Item(name, emoji, Set.of())).getId();
 	}
 

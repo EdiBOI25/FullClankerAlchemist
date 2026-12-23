@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -122,14 +123,16 @@ public class CombineService implements CombineItems {
 		return combined;
 	}
 
-	/** Names of existing items close to the pair, best first; none when the search is down. */
+	/** Names of existing items close to the pair, best first; none when the search is down. Items no recipe makes any more are left out: their deleted recipes were bad results. */
 	private List<String> findSimilar(Item left, Item right) {
 		List<Long> inputIds = List.of(left.getId(), right.getId());
 		Map<Long, ItemDto> inputs = findById(inputIds);
 		String query = inputs.get(left.getId()).indexText() + "; " + inputs.get(right.getId()).indexText();
+		List<Long> excludedIds = new ArrayList<>(inputIds);
+		excludedIds.addAll(items.findIdsWithoutRecipe(Item.BASE_NAMES));
 		List<Long> similarIds;
 		try {
-			similarIds = itemSearch.search(query, null, inputIds, SIMILAR_LIMIT).stream()
+			similarIds = itemSearch.search(query, null, excludedIds, SIMILAR_LIMIT).stream()
 					.filter(match -> match.score() >= similarMinScore)
 					.map(ItemMatch::itemId)
 					.toList();
