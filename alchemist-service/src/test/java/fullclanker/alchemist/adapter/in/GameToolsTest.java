@@ -105,7 +105,8 @@ class GameToolsTest {
 	private static final ToolError LIMIT = new ToolError("Limit reached: at most 5 tool calls per message");
 	private static final ToolError COMBINE_LIMIT = new ToolError("Limit reached: at most 1 combine per message");
 	private static final ToolError BAD_QUERY = new ToolError("Query must be 1 to 100 characters");
-	private static final ToolError SEARCH_DOWN = new ToolError("Item search is unavailable, try again later");
+	private static final ToolError SEARCH_DOWN = new ToolError(
+			"Item search is unavailable. Don't search again for this message; use list_items instead");
 
 	private static final String HOT = "something hot";
 	private static final String PUT_OUT_FIRE = "something to put out a fire";
