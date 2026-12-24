@@ -7,6 +7,7 @@ import fullclanker.alchemist.domain.exception.ChatToolFailedException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
+import fullclanker.alchemist.domain.exception.NewPairLimitException;
 import fullclanker.alchemist.domain.exception.RecipeNotFoundException;
 import fullclanker.alchemist.domain.exception.UsernameTakenException;
 import jakarta.validation.ConstraintViolationException;
@@ -66,6 +67,11 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(RecipeNotFoundException.class)
 	ProblemDetail handleRecipeNotFound(RecipeNotFoundException exception) {
 		return problem(HttpStatus.NOT_FOUND, exception.getMessage());
+	}
+
+	@ExceptionHandler(NewPairLimitException.class)
+	ProblemDetail handleNewPairLimit(NewPairLimitException exception) {
+		return problem(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage());
 	}
 
 	@ExceptionHandler(ItemGenerationException.class)
