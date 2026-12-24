@@ -10,7 +10,7 @@ Both services on a Linux server with Docker Compose, behind Nginx Proxy Manager,
    cd FullClankerAlchemist
    cp .env.example .env
    ```
-   In `.env`: set `AI_PROVIDER` and its API key. Also set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (the admin, needed for metrics; rules in `.env.example`) before the first start: if someone signs up with that name first, no admin is created, only a log warning. Optional: `ALCHEMIST_PORT` (default `2500`), `ALCHEMIST_DATA_DIR` (default `./data`; must be a path starting with `./` or `/`). After changing `.env`, run `docker compose up -d`; `docker compose restart` keeps the old values.
+   In `.env`: set `AI_PROVIDER` and its API key. Also set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (the admin, needed for metrics; rules in `.env.example`) before the first start: if someone signs up with that name first, no admin is created, only a log warning. Optional: `ALCHEMIST_PORT` (default `2500`), `ALCHEMIST_DATA_DIR` (default `./data`; must be a path starting with `./` or `/`), `MAX_NEW_PAIRS_PER_DAY` (new pairs each user can have the AI generate per UTC day, default `1000`, at least 1). After changing `.env`, run `docker compose up -d`; `docker compose restart` keeps the old values.
 3. Create the data folder; the app runs as user 1001 and must own it:
    ```bash
    mkdir -p data && sudo chown 1001 data
