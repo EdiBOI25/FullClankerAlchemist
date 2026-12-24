@@ -158,7 +158,7 @@ public class GameTools {
 				return withOwned(turn.username(), parsedScope, searchItems.search(turn.username(), parsedScope, text));
 			} catch (ItemSearchUnavailableException exception) {
 				log.warn("Item search unavailable: {}", exception.getMessage());
-				return new ToolError("Item search is unavailable, try again later");
+				return new ToolError("Item search is unavailable. Don't search again for this message; use list_items instead");
 			}
 		});
 	}
