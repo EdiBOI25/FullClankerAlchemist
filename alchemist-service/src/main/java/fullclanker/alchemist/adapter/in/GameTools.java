@@ -10,6 +10,7 @@ import fullclanker.alchemist.domain.exception.InvalidToolInputException;
 import fullclanker.alchemist.domain.exception.ItemGenerationException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
+import fullclanker.alchemist.domain.exception.NewPairLimitException;
 import fullclanker.alchemist.domain.model.ChatTurn;
 import fullclanker.alchemist.domain.port.in.CombineItems;
 import fullclanker.alchemist.domain.port.in.FindItems;
@@ -203,7 +204,7 @@ public class GameTools {
 		try {
 			return call.get();
 		} catch (InvalidToolInputException | ItemNotFoundException | ItemGenerationException
-				| AiServiceUnavailableException exception) {
+				| AiServiceUnavailableException | NewPairLimitException exception) {
 			return new ToolError(exception.getMessage());
 		}
 	}

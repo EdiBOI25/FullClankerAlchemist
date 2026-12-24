@@ -4,8 +4,10 @@ import fullclanker.alchemist.domain.dto.CombineResult;
 import fullclanker.alchemist.domain.dto.GeneratedItem;
 import fullclanker.alchemist.domain.dto.ItemDto;
 import fullclanker.alchemist.domain.dto.ItemMatch;
+import fullclanker.alchemist.domain.exception.AiServiceUnavailableException;
 import fullclanker.alchemist.domain.exception.ItemNotFoundException;
 import fullclanker.alchemist.domain.exception.ItemSearchUnavailableException;
+import fullclanker.alchemist.domain.exception.NewPairLimitException;
 import fullclanker.alchemist.domain.model.Item;
 import fullclanker.alchemist.domain.model.Recipe;
 import fullclanker.alchemist.domain.model.Tag;
@@ -24,7 +26,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,10 +54,15 @@ public class CombineService implements CombineItems {
 	private final ItemSearch itemSearch;
 	private final TransactionTemplate transactions;
 	private final double similarMinScore;
+	private final int maxNewPairsPerDay;
+	private final Clock clock;
+	private final Map<Long, Integer> newPairsByUserId = new HashMap<>();
+	private LocalDate countedDay;
 
 	public CombineService(ItemRepository items, TagRepository tags, RecipeRepository recipes, UserRepository users,
 			UserItemRepository userItems, ItemGenerator generator, ItemSearch itemSearch,
-			TransactionTemplate transactions, @Value("${search.similar-min-score}") double similarMinScore) {
+			TransactionTemplate transactions, @Value("${search.similar-min-score}") double similarMinScore,
+			@Value("${combine.max-new-pairs-per-day}") int maxNewPairsPerDay, Clock clock) {
 		this.items = items;
 		this.tags = tags;
 		this.recipes = recipes;
@@ -61,6 +72,8 @@ public class CombineService implements CombineItems {
 		this.itemSearch = itemSearch;
 		this.transactions = transactions;
 		this.similarMinScore = similarMinScore;
+		this.maxNewPairsPerDay = maxNewPairsPerDay;
+		this.clock = clock;
 	}
 
 	@Override
@@ -94,8 +107,38 @@ public class CombineService implements CombineItems {
 				.orElseThrow(() -> new ItemNotFoundException(normalizedName));
 	}
 
+	/** Counts a new pair and returns its day, or refuses. */
+	private synchronized LocalDate countNewPair(User user) {
+		LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+		if (!today.equals(countedDay)) {
+			newPairsByUserId.clear();
+			countedDay = today;
+		}
+		int count = newPairsByUserId.getOrDefault(user.getId(), 0);
+		if (count >= maxNewPairsPerDay) {
+			log.warn("New pair refused for {}: today's limit of {} is reached", user.getUsername(), maxNewPairsPerDay);
+			throw new NewPairLimitException(maxNewPairsPerDay);
+		}
+		newPairsByUserId.put(user.getId(), count + 1);
+		return today;
+	}
+
+	/** Takes back a pair counted on that day. */
+	private synchronized void giveBackNewPair(User user, LocalDate day) {
+		if (day.equals(countedDay)) {
+			newPairsByUserId.merge(user.getId(), -1, Integer::sum);
+		}
+	}
+
 	private CombineResult generate(User user, Item left, Item right) {
-		GeneratedItem generated = generator.generate(left.getName(), right.getName(), findSimilar(left, right));
+		LocalDate day = countNewPair(user);
+		GeneratedItem generated;
+		try {
+			generated = generator.generate(left.getName(), right.getName(), findSimilar(left, right));
+		} catch (AiServiceUnavailableException e) {
+			giveBackNewPair(user, day);
+			throw e;
+		}
 		CombineResult combined = transactions.execute(status -> {
 			Optional<Recipe> existingRecipe = recipes.findByItemA_IdAndItemB_Id(left.getId(), right.getId());
 			if (existingRecipe.isPresent()) {

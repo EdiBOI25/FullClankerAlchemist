@@ -67,7 +67,7 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 ## Phase 8 – MCP server
 - [x] chore: spike: can an MCP tool read the request's `Authorization` header? (yes, [ADR-0019](adr/0019-mcp-server.md))
 - [x] #127 docs: ADR-0019 MCP server and the daily cap on new pairs
-- [ ] #128 feat: daily cap on new pairs per user (REST, chat and MCP)
+- [x] #128 feat: daily cap on new pairs per user (REST, chat and MCP)
 - [ ] #129 feat: `mcp-server` with login and `list_items`, forwarding the `Authorization` header
 - [ ] #130 feat: `get_recipes`, `search_items` and `combine` over MCP
 - [ ] #131 chore: `mcp-server` in compose

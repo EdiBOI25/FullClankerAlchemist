@@ -21,7 +21,7 @@
 
 - [x] Allow for "unreal" items - fantasy, sci-fi etc.
 - [x] AI is called only for new pairs; known pairs come from the DB, whoever tried them first
-- [ ] Each user can have the AI generate at most 1,000 new pairs a day; known pairs are unlimited
+- [x] Each user can have the AI generate at most 1,000 new pairs a day; known pairs are unlimited
 - [x] No duplicate items (case-insensitive names); AI reuses similar existing items
 - [x] If the AI service is down, known pairs still merge; if Qdrant or Ollama is down, merging works without similar items
 - [ ] If the icon service is down, the merge still works (emoji fallback)
