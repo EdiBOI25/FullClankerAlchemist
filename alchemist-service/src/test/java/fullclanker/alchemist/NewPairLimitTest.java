@@ -12,6 +12,14 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -51,6 +59,8 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -86,6 +96,9 @@ class NewPairLimitTest {
 	private ItemSearch itemSearch;
 
 	@MockitoBean
+	private ChatModel chatModel;
+
+	@MockitoBean
 	private Clock clock;
 
 	@DynamicPropertySource
@@ -114,6 +127,36 @@ class NewPairLimitTest {
 				.hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
 				.bodyJson()
 				.extractingPath("$.detail").isEqualTo(LIMIT_REACHED);
+	}
+
+	@Test
+	void inChatTheModelGetsTheRefusalAndTheMessageStillSucceeds() {
+		useUpTheLimit(PLAYER);
+		AssistantMessage combineCall = AssistantMessage.builder().content("")
+				.toolCalls(List.of(new AssistantMessage.ToolCall("call-1", "function", "combine",
+						"{\"a\":\"water\",\"b\":\"earth\"}")))
+				.build();
+		when(chatModel.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
+		when(chatModel.call(any(Prompt.class))).thenReturn(modelReply(combineCall),
+				modelReply(new AssistantMessage("No more new pairs today.")));
+
+		var body = assertThat(mvc.post().uri("/chat")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"message":"combine water and earth"}
+						"""))
+				.hasStatusOk()
+				.bodyJson();
+
+		body.extractingPath("$.reply").isEqualTo("No more new pairs today.");
+		body.extractingPath("$.combined").asArray().isEmpty();
+		ArgumentCaptor<Prompt> prompts = ArgumentCaptor.captor();
+		verify(chatModel, times(2)).call(prompts.capture());
+		assertThat(prompts.getValue().getInstructions().getLast())
+				.isInstanceOfSatisfying(ToolResponseMessage.class, message -> assertThat(message.getResponses())
+						.singleElement()
+						.extracting(ToolResponseMessage.ToolResponse::responseData)
+						.isEqualTo("{\"error\":\"" + LIMIT_REACHED + "\"}"));
 	}
 
 	@Test
@@ -236,6 +279,10 @@ class NewPairLimitTest {
 		assertThatThrownBy(() -> combine.combine(username, "earth", "air"))
 				.isInstanceOf(NewPairLimitException.class)
 				.hasMessage(LIMIT_REACHED);
+	}
+
+	private static ChatResponse modelReply(AssistantMessage message) {
+		return new ChatResponse(List.of(new Generation(message)));
 	}
 
 	private static AiServiceUnavailableException aiServiceDown() {

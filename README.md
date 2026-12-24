@@ -10,7 +10,7 @@ Little Alchemy, but infinite. Start with the four base elements, combine any two
 
 A combination is generated once and then remembered, so the same pair always gives the same result.
 
-Each user can have the AI generate up to 1,000 new pairs a day (`MAX_NEW_PAIRS_PER_DAY` in `.env`); past that, `POST /combine` answers 429 until midnight UTC. Pairs someone already discovered are unlimited, and restarting the app resets the count.
+Each user can have the AI generate up to 1,000 new pairs a day (`MAX_NEW_PAIRS_PER_DAY` in `.env`); past that, `POST /combine` answers 429 until midnight UTC, and the game master gets the same message. Pairs someone already discovered are unlimited, and restarting the app resets the count.
 
 ## Run it
 Needs Docker and a Gemini or Anthropic API key. On Linux, first run `mkdir -p data && sudo chown 1001 data` (the app runs as user 1001).
