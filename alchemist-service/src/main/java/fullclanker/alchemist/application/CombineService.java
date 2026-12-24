@@ -107,7 +107,7 @@ public class CombineService implements CombineItems {
 				.orElseThrow(() -> new ItemNotFoundException(normalizedName));
 	}
 
-	/** Counts a new pair for the user and returns its day, or refuses it at the limit. */
+	/** Counts a new pair, or refuses it at the limit. */
 	private synchronized LocalDate countNewPair(User user) {
 		LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
 		if (!today.equals(countedDay)) {
@@ -123,7 +123,7 @@ public class CombineService implements CombineItems {
 		return today;
 	}
 
-	/** Takes back a pair counted on the given day, unless a new day has started. */
+	/** Takes back a pair counted on that day. */
 	private synchronized void giveBackNewPair(User user, LocalDate day) {
 		if (day.equals(countedDay)) {
 			newPairsByUserId.merge(user.getId(), -1, Integer::sum);

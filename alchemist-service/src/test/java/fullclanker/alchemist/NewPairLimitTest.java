@@ -64,7 +64,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** The daily cap on new pairs, set to 3; each test plays on its own two days. */
+/** The daily cap on new pairs, set to 3. */
 @SpringBootTest(properties = "combine.max-new-pairs-per-day=3")
 @AutoConfigureMockMvc
 @Import(TestPlayer.class)
@@ -242,7 +242,6 @@ class NewPairLimitTest {
 		assertThatCode(() -> combine.combine(PLAYER, "water", "earth")).doesNotThrowAnyException();
 	}
 
-	/** Every AI answer is bad, so the pair stays new; the threads spin at the clock until all are there, or 20 ms. */
 	@RepeatedTest(10)
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	void parallelNewPairsNeverPassTheLimit() throws Exception {
