@@ -365,7 +365,8 @@ class ChatStreamTest {
 				.filteredOn(ToolResponseMessage.class::isInstance)
 				.flatExtracting(message -> ((ToolResponseMessage) message).getResponses())
 				.extracting(ToolResponse::name, ToolResponse::responseData)
-				.containsExactly(tuple("search_items", "{\"error\":\"Item search is unavailable, try again later\"}"));
+				.containsExactly(tuple("search_items", "{\"error\":\"Item search is unavailable. "
+						+ "Don't search again for this message; use list_items instead\"}"));
 	}
 
 	@Test
