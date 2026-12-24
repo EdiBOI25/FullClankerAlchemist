@@ -107,7 +107,7 @@ public class CombineService implements CombineItems {
 				.orElseThrow(() -> new ItemNotFoundException(normalizedName));
 	}
 
-	/** Counts a new pair, or refuses it at the limit. */
+	/** Counts a new pair and returns its day, or refuses. */
 	private synchronized LocalDate countNewPair(User user) {
 		LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
 		if (!today.equals(countedDay)) {
