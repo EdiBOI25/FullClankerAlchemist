@@ -15,11 +15,13 @@
 - [x] User is able to find items via tag(s) or by meaning (e.g. "something hot" -> fire, lava), in their collection or everyone's
 - [x] Chat remembers the conversation and answers in a chosen tone or role
 - [x] Admin can delete a bad recipe
+- [ ] User is able to play from an MCP client such as Claude Code, with the chat's tools
 
 # Non-functional features
 
 - [x] Allow for "unreal" items - fantasy, sci-fi etc.
 - [x] AI is called only for new pairs; known pairs come from the DB, whoever tried them first
+- [ ] Each user can have the AI generate at most 1,000 new pairs a day; known pairs are unlimited
 - [x] No duplicate items (case-insensitive names); AI reuses similar existing items
 - [x] If the AI service is down, known pairs still merge; if Qdrant or Ollama is down, merging works without similar items
 - [ ] If the icon service is down, the merge still works (emoji fallback)
@@ -41,6 +43,6 @@ From the teacher, see [teacher-requirements.txt](teacher-requirements.txt):
 - [x] **Mark 7:** context-aware, parameterized AI: chat remembers previous messages and answers in a chosen tone or role
 - [x] **Mark 8:** RAG pipeline with Spring AI and Qdrant ([ADR-0018](adr/0018-rag-qdrant-ollama.md))
 - [x] **Mark 9:** Spring Security: sign up, login, logout, roles ([ADR-0011](adr/0011-accounts-and-per-user-collections.md))
-- [ ] **Mark 10:** MCP server
+- [ ] **Mark 10:** MCP server ([ADR-0019](adr/0019-mcp-server.md))
 
 Also asked for by the teacher: observability, resilience, tests of the AI generation and the chat.
