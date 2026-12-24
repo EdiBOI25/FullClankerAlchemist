@@ -78,7 +78,7 @@ class NewPairLimitTest {
 			+ "Known pairs still work; the count resets at midnight UTC.";
 	private static final GeneratedItem STEAM = new GeneratedItem("Steam", "💨", List.of("gas"));
 
-	private static Instant noon = Instant.parse("2026-12-24T12:00:00Z");
+	private static Instant currentNoon = Instant.parse("2026-12-24T12:00:00Z");
 
 	@TempDir
 	static Path temporaryDirectory;
@@ -109,8 +109,8 @@ class NewPairLimitTest {
 
 	@BeforeEach
 	void startOnUnusedDays() {
-		noon = noon.plus(Duration.ofDays(2));
-		when(clock.instant()).thenReturn(noon);
+		currentNoon = currentNoon.plus(Duration.ofDays(2));
+		when(clock.instant()).thenReturn(currentNoon);
 		when(generator.generate(any(), any(), any())).thenReturn(STEAM);
 	}
 
@@ -218,7 +218,7 @@ class NewPairLimitTest {
 	@Test
 	void givingBackAfterMidnightLeavesTheNewDaysCountAlone() {
 		when(generator.generate("water", "earth", List.of())).thenAnswer(call -> {
-			when(clock.instant()).thenReturn(noon.plus(Duration.ofHours(12)));
+			when(clock.instant()).thenReturn(currentNoon.plus(Duration.ofHours(12)));
 			combine.combine(PLAYER, "fire", "water");
 			throw aiServiceDown();
 		});
@@ -234,10 +234,10 @@ class NewPairLimitTest {
 	@Test
 	void theCountStartsAgainAtMidnightUtc() {
 		useUpTheLimit(PLAYER);
-		when(clock.instant()).thenReturn(noon.plus(Duration.ofHours(12)).minusMillis(1));
+		when(clock.instant()).thenReturn(currentNoon.plus(Duration.ofHours(12)).minusMillis(1));
 		assertRefused(PLAYER);
 
-		when(clock.instant()).thenReturn(noon.plus(Duration.ofHours(12)));
+		when(clock.instant()).thenReturn(currentNoon.plus(Duration.ofHours(12)));
 
 		assertThatCode(() -> combine.combine(PLAYER, "water", "earth")).doesNotThrowAnyException();
 	}
@@ -253,7 +253,7 @@ class NewPairLimitTest {
 			while (missing.getCount() > 0 && System.nanoTime() < end) {
 				Thread.onSpinWait();
 			}
-			return noon;
+			return currentNoon;
 		}).when(clock).instant();
 		Callable<Throwable> newPair = () -> catchThrowable(() -> combine.combine(PLAYER, "water", "earth"));
 
