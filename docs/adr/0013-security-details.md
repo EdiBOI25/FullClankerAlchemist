@@ -1,6 +1,6 @@
 # 13. Security details
 
-**Status:** Accepted (amends the security details in [ADR-0011](0011-accounts-and-per-user-collections.md))
+**Status:** Accepted (amends the security details in [ADR-0011](0011-accounts-and-per-user-collections.md)); new pairs are capped per user in [ADR-0019](0019-mcp-server.md)
 
 ## Context
 ADR-0011 chose accounts with a session cookie plus HTTP Basic, but left CSRF and the details open.

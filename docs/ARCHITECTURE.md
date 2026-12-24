@@ -33,7 +33,7 @@ Observability and resilience: [ADR-0010](adr/0010-microservices.md).
 |---|---|---|
 | 2500 | `alchemist-service` | yes |
 | 2501 | `ai-service` | no, internal (`alchemist-service` calls it on 2501) |
-| 2502 | `mcp-server` | yes |
+| 2502 | `mcp-server` | on 127.0.0.1 only |
 | 2503 | Zipkin UI | yes, mapped to its internal 9411 |
 | 2504 | Qdrant REST API and dashboard | on 127.0.0.1 only, mapped to its internal 6333 |
 | 2505 | Qdrant gRPC | on 127.0.0.1 only, mapped to its internal 6334 (for IntelliJ runs) |
@@ -69,11 +69,12 @@ ai-service/                   plain folders
     ├── dto/, exception/      request and response records, the generation failure
     ├── config/               AI provider check and client settings
     └── AiApplication
-mcp-server/                   planned
+mcp-server/                   planned, plain folders
+├── Dockerfile, pom.xml
 └── src/main/java/fullclanker/mcp/
     ├── tool/                 MCP tools that call alchemist-service's REST API
     ├── dto/                  copies of alchemist's JSON
-    ├── config/               tool registration, RestClient to alchemist-service
+    ├── config/               security and login check, MCP transport, RestClient to alchemist-service
     └── McpApplication
 ```
 
@@ -143,7 +144,8 @@ CombineController (adapter.in)
     → CombineService (application)
       1. both items in the user's collection? else error
       2. order the pair (a ≤ b)
-      3. RecipeRepository: pair known? → go to 7
+      3. RecipeRepository: pair known? → go to 7;
+         else count it towards the user's daily cap of new pairs (reached → 429)
       4. ItemSearch: find similar existing items       port.out → ollama, qdrant
       5. ItemGenerator: ask for the result,            port.out → ai-service → AI provider
          sending the similar items' names
@@ -157,7 +159,7 @@ CombineController (adapter.in)
       8. after the transaction: index a newly created item   port.out → ollama, qdrant
 ```
 
-Users arrive in the accounts phase (until then the collection is every item), steps 4 and 8 in the RAG phase and icons in the last phase. Fallbacks: `ai-service` down → known pairs still work, new pairs return 503; Qdrant or Ollama down → steps 4 and 8 are skipped (the reconcile indexes the item later); Iconify down → emoji. Why generate once: [ADR-0003](adr/0003-generate-combinations-once.md).
+Users arrive in the accounts phase (until then the collection is every item), steps 4 and 8 in the RAG phase, the daily cap in the MCP phase ([ADR-0019](adr/0019-mcp-server.md)) and icons in the last phase. Fallbacks: `ai-service` down → known pairs still work, new pairs return 503 and don't count towards the cap; Qdrant or Ollama down → steps 4 and 8 are skipped (the reconcile indexes the item later); Iconify down → emoji. Why generate once: [ADR-0003](adr/0003-generate-combinations-once.md).
 
 ## Chat and MCP
 
@@ -165,7 +167,7 @@ Users arrive in the accounts phase (until then the collection is every item), st
 - Streaming: with `Accept: text/event-stream`, the same path runs through `SendChatMessage.stream` → `ChatAssistant.stream` (Spring AI's streamed call) and answers with server-sent events: `token`s, a `status` per accepted tool call (reported through the `ChatTurn`), `combined`, then `done`, or `error` on a failure. Details: [ADR-0017](adr/0017-chat-streaming.md).
 - Memory: each user's last 20 messages live in `chat_message`. `ChatService` reads and saves them through `FindChatHistory` and `RememberChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages through `ForgetChat`; `ChatController` lets one chat request per user run at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
 - Search by meaning: `GET /items/search` and the chat's `search_items` tool → `SearchItems` → `ItemSearch` (Ollama embeds the query, Qdrant finds the nearest items). Details: [ADR-0018](adr/0018-rag-qdrant-ollama.md).
-- `mcp-server`: `AlchemistTools` call `alchemist-service`'s REST API with the MCP client's `Authorization` header, so they act as that user.
+- `mcp-server`: `/mcp` in Spring AI's `STATELESS` mode. Spring Security checks every request's HTTP Basic login with `GET /auth/me`; then `AlchemistTools` (`list_items`, `get_recipes`, `combine`, `search_items`) call `alchemist-service`'s REST API with the same `Authorization` header, so they act as that user. Details: [ADR-0019](adr/0019-mcp-server.md).
 
 ## Prompts
 

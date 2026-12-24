@@ -65,10 +65,13 @@ Validation with Bean Validation; tests mock `ItemGenerator` with Mockito.
 - [x] #116 feat: combine sends similar items to `ai-service`; combine still works when Qdrant or Ollama is down
 
 ## Phase 8 – MCP server
-- [ ] chore: spike: can an MCP tool read the request's `Authorization` header?
-- [ ] feat: `mcp-server` with `list_items`, `combine`, `get_recipe` and `search_items`, forwarding the `Authorization` header
-- [ ] chore: `mcp-server` in compose
-- [ ] docs: README section on using it from Postman and an MCP client
+- [x] chore: spike: can an MCP tool read the request's `Authorization` header? (yes, [ADR-0019](adr/0019-mcp-server.md))
+- [x] #127 docs: ADR-0019 MCP server and the daily cap on new pairs
+- [ ] #128 feat: daily cap on new pairs per user (REST, chat and MCP)
+- [ ] #129 feat: `mcp-server` with login and `list_items`, forwarding the `Authorization` header
+- [ ] #130 feat: `get_recipes`, `search_items` and `combine` over MCP
+- [ ] #131 chore: `mcp-server` in compose
+- [ ] #132 docs: README section on playing from Claude Code and Postman, and a full check by hand
 
 ## Phase 9 – Icons (optional)
 - [ ] feat: `IconProvider` port and `IconifyIconProvider`, saving `icon_url`
