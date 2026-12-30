@@ -1,11 +1,9 @@
 package fullclanker.mcp.config;
 
-import brave.handler.MutableSpan;
-import brave.handler.SpanHandler;
-import brave.propagation.TraceContext;
 import fullclanker.mcp.FakeAlchemist;
 import fullclanker.mcp.FakeAlchemist.Answer;
 import fullclanker.mcp.FakeAlchemist.Request;
+import fullclanker.mcp.SpanRecorder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,11 +16,10 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -34,7 +31,6 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +39,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 /** The login over real HTTP on both sides, against a fake alchemist-service. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "alchemist-service.login-timeout=500ms")
 @ExtendWith(OutputCaptureExtension.class)
+@Import(SpanRecorder.class)
 class LoginTest {
 
 	private static final String PASSWORD = "philosopher-stone";
@@ -50,13 +47,15 @@ class LoginTest {
 	private static final String MCP_ACCEPT = "application/json, text/event-stream";
 
 	private static final FakeAlchemist alchemist = new FakeAlchemist();
-	private static final List<String> finishedSpans = new CopyOnWriteArrayList<>();
 
 	@LocalServerPort
 	private int port;
 
 	@Autowired
 	private AlchemistLogin login;
+
+	@Autowired
+	private SpanRecorder spans;
 
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) {
@@ -67,7 +66,7 @@ class LoginTest {
 	void onlyAliceIsRegistered() {
 		alchemist.reset();
 		alchemist.player("alice", PASSWORD);
-		finishedSpans.clear();
+		spans.clear();
 	}
 
 	@AfterAll
@@ -155,10 +154,10 @@ class LoginTest {
 		assertThat(alchemist.requests()).hasSize(1);
 		assertThat(output).contains("WARN").contains("Could not check a login with alchemist-service: " + reason);
 		assertNoSecrets(output);
-		assertThat(finishedSpans).isNotEmpty();
+		assertThat(spans.finished()).isNotEmpty();
 		if (!answer.body().isEmpty()) {
 			assertThat(output).doesNotContain(answer.body());
-			assertThat(finishedSpans).noneMatch(span -> span.contains("<h1>") || span.contains("USER") || span.contains("maintenance"));
+			assertThat(spans.finished()).noneMatch(span -> span.contains("<h1>") || span.contains("USER") || span.contains("maintenance"));
 		}
 	}
 
@@ -255,9 +254,9 @@ class LoginTest {
 		assertNoSecrets(output);
 	}
 
-	private static void assertNoSecrets(CapturedOutput output) {
+	private void assertNoSecrets(CapturedOutput output) {
 		assertThat(output).doesNotContain(PASSWORD, alice().substring("Basic ".length()));
-		assertThat(finishedSpans).noneMatch(span -> span.contains(PASSWORD) || span.contains(alice().substring("Basic ".length())));
+		assertThat(spans.finished()).noneMatch(span -> span.contains(PASSWORD) || span.contains(alice().substring("Basic ".length())));
 	}
 
 	private static void assertUnauthorized(ResponseSpec response) {
@@ -303,23 +302,6 @@ class LoginTest {
 
 	private static String basic(String username, String password) {
 		return "Basic " + HttpHeaders.encodeBasicAuth(username, password, StandardCharsets.UTF_8);
-	}
-
-	@TestConfiguration
-	static class SpanRecorder {
-
-		/** Keeps each finished span as JSON, with every tag and the error. */
-		@Bean
-		SpanHandler spanRecorder() {
-			return new SpanHandler() {
-				@Override
-				public boolean end(TraceContext context, MutableSpan span, Cause cause) {
-					finishedSpans.add(span.toString());
-					return true;
-				}
-			};
-		}
-
 	}
 
 }

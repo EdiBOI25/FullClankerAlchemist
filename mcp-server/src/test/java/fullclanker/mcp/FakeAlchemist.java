@@ -1,5 +1,6 @@
 package fullclanker.mcp;
 
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -12,7 +13,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** alchemist-service over real HTTP: checks logins like the real one, unless a test sets another answer for a path. */
 public class FakeAlchemist implements AutoCloseable {
@@ -30,14 +33,19 @@ public class FakeAlchemist implements AutoCloseable {
 
 	}
 
+	private record Received(String path, Headers headers) {
+	}
+
 	@FunctionalInterface
 	private interface Handler {
 		void handle(HttpExchange exchange) throws IOException;
 	}
 
 	private final Map<String, String> passwords = new ConcurrentHashMap<>();
+	private final Map<String, String> items = new ConcurrentHashMap<>();
 	private final Map<String, Handler> handlers = new ConcurrentHashMap<>();
 	private final List<Request> requests = new CopyOnWriteArrayList<>();
+	private final List<Received> received = new CopyOnWriteArrayList<>();
 	private final CountDownLatch closed = new CountDownLatch(1);
 	private final HttpServer server;
 
@@ -61,9 +69,27 @@ public class FakeAlchemist implements AutoCloseable {
 		passwords.put(username, password);
 	}
 
+	/** Sets the JSON that {@code GET /items} returns to the player, whatever the scope and tags; without it, an empty list. */
+	public void items(String username, String json) {
+		items.put(username, json);
+	}
+
 	/** Gives this answer to every request for the path, whoever is logged in. */
 	public void answer(String path, Answer answer) {
 		handlers.put(path, exchange -> send(exchange, answer));
+	}
+
+	/** Answers the path as usual, but only once this many requests for it are waiting at the same time. */
+	public void answerTogether(String path, int waiting) {
+		CyclicBarrier barrier = new CyclicBarrier(waiting);
+		handlers.put(path, exchange -> {
+			try {
+				barrier.await(10, TimeUnit.SECONDS);
+			} catch (Exception e) {
+				throw new IOException(e);
+			}
+			send(exchange, defaultAnswer(exchange, login(exchange)));
+		});
 	}
 
 	/** Never answers a request for the path. */
@@ -87,11 +113,21 @@ public class FakeAlchemist implements AutoCloseable {
 		return requests;
 	}
 
-	/** Forgets the players, answers and requests so far. */
+	/** The header's first value in each request for the path; null where it was missing. */
+	public List<String> headers(String path, String name) {
+		return received.stream()
+				.filter(request -> request.path().equals(path))
+				.map(request -> request.headers().getFirst(name))
+				.toList();
+	}
+
+	/** Forgets the players, items, answers and requests so far. */
 	public void reset() {
 		passwords.clear();
+		items.clear();
 		handlers.clear();
 		requests.clear();
+		received.clear();
 	}
 
 	@Override
@@ -103,6 +139,7 @@ public class FakeAlchemist implements AutoCloseable {
 	private void handle(HttpExchange exchange) throws IOException {
 		String login = login(exchange);
 		requests.add(new Request(exchange.getRequestURI().toString(), login));
+		received.add(new Received(exchange.getRequestURI().getPath(), exchange.getRequestHeaders()));
 		handlers.getOrDefault(exchange.getRequestURI().getPath(), unset -> send(unset, defaultAnswer(unset, login))).handle(exchange);
 	}
 
@@ -119,6 +156,9 @@ public class FakeAlchemist implements AutoCloseable {
 		}
 		if (exchange.getRequestURI().getPath().equals("/auth/me")) {
 			return Answer.json("{\"username\":\"" + player + "\",\"role\":\"USER\"}");
+		}
+		if (exchange.getRequestURI().getPath().equals("/items")) {
+			return Answer.json(items.getOrDefault(player, "[]"));
 		}
 		return problem(404, "Not found");
 	}

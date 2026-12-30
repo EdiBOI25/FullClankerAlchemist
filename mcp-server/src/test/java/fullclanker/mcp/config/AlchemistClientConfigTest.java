@@ -1,10 +1,8 @@
 package fullclanker.mcp.config;
 
-import brave.handler.MutableSpan;
-import brave.handler.SpanHandler;
-import brave.propagation.TraceContext;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import fullclanker.mcp.SpanRecorder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,8 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.ResourceAccessException;
@@ -39,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Both clients as Spring builds them, over real HTTP to a fake alchemist-service. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
 		"alchemist-service.read-timeout=2s", "alchemist-service.login-timeout=500ms", "spring.http.clients.read-timeout=10s"})
+@Import(SpanRecorder.class)
 class AlchemistClientConfigTest {
 
 	private static final String TOOLS = "alchemistClient";
@@ -46,7 +44,6 @@ class AlchemistClientConfigTest {
 
 	private static final List<String> requests = new CopyOnWriteArrayList<>();
 	private static final List<String> traceParents = new CopyOnWriteArrayList<>();
-	private static final List<String> finishedSpans = new CopyOnWriteArrayList<>();
 	private static final CountDownLatch testsDone = new CountDownLatch(1);
 	private static final HttpServer server = startServer();
 
@@ -55,6 +52,9 @@ class AlchemistClientConfigTest {
 
 	@Autowired
 	private HttpClientSettings settings;
+
+	@Autowired
+	private SpanRecorder spans;
 
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) {
@@ -65,7 +65,7 @@ class AlchemistClientConfigTest {
 	void forgetEarlierCalls() {
 		requests.clear();
 		traceParents.clear();
-		finishedSpans.clear();
+		spans.clear();
 	}
 
 	@AfterAll
@@ -125,7 +125,7 @@ class AlchemistClientConfigTest {
 		assertTimesOut(client, "/hanging?scope=mine&tag=hot");
 
 		assertSpanWithoutQuery("/hanging");
-		assertThat(finishedSpans.getFirst()).contains("\"error\":\"I/O error on GET request");
+		assertThat(spans.finished().getFirst()).contains("\"error\":\"I/O error on GET request");
 	}
 
 	private String get(String client, String uri) {
@@ -138,8 +138,8 @@ class AlchemistClientConfigTest {
 				.hasRootCauseInstanceOf(HttpTimeoutException.class);
 	}
 
-	private static void assertSpanWithoutQuery(String path) {
-		assertThat(finishedSpans).singleElement().asString()
+	private void assertSpanWithoutQuery(String path) {
+		assertThat(spans.finished()).singleElement().asString()
 				.contains("\"http.url\":\"" + url() + path + "\"", "\"uri\":\"" + path + "\"")
 				.doesNotContain("scope", "hot");
 	}
@@ -186,23 +186,6 @@ class AlchemistClientConfigTest {
 	private static void record(HttpExchange exchange) {
 		requests.add(exchange.getRequestURI().toString());
 		traceParents.add(exchange.getRequestHeaders().getFirst("traceparent"));
-	}
-
-	@TestConfiguration
-	static class SpanRecorder {
-
-		/** Keeps each finished span as JSON, with every tag and the error. */
-		@Bean
-		SpanHandler spanRecorder() {
-			return new SpanHandler() {
-				@Override
-				public boolean end(TraceContext context, MutableSpan span, Cause cause) {
-					finishedSpans.add(span.toString());
-					return true;
-				}
-			};
-		}
-
 	}
 
 }
