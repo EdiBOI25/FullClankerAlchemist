@@ -323,13 +323,12 @@ class ListItemsTest {
 		assertThat(itemRequests()).hasSize(1);
 	}
 
-	/** The JDK's HTTP client itself sends a GET, but not a POST, once more when the connection drops before an answer. */
 	@Test
-	void droppedConnectionMeansUnavailableAndIsNotRetriedByUs(CapturedOutput output) {
+	void droppedConnectionMeansUnavailableAndIsNotRetried(CapturedOutput output) {
 		alchemist.hangUp("/items");
 
 		assertUnavailable(callRaw("{\"name\":\"list_items\",\"arguments\":{\"tags\":[\"volcanic\"]}}"), "java.io.IOException", output);
-		assertThat(itemRequests()).hasSize(2);
+		assertThat(itemRequests()).hasSize(1);
 	}
 
 	static Stream<Arguments> loggedCalls() {

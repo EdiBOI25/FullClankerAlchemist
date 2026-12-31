@@ -15,6 +15,12 @@ import java.time.Duration;
 @Configuration
 public class AlchemistClientConfig {
 
+	/** No retries: the JDK's HTTP client would try to connect twice, and send a GET again if the connection drops. It reads these once, at the process's first request. */
+	static {
+		System.setProperty("jdk.httpclient.disableRetryConnect", "true");
+		System.setProperty("jdk.httpclient.redirects.retrylimit", "1");
+	}
+
 	/** RestClient for the tools; its read timeout covers the slowest new pair. */
 	@Bean
 	public RestClient alchemistClient(RestClient.Builder builder, ClientHttpRequestFactoryBuilder<?> factoryBuilder,

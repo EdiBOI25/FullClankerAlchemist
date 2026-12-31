@@ -173,11 +173,12 @@ class LoginTest {
 	}
 
 	@Test
-	void droppedConnectionMeansUnavailable(CapturedOutput output) {
+	void droppedConnectionMeansUnavailableAndIsNotRetried(CapturedOutput output) {
 		alchemist.hangUp("/auth/me");
 
 		assertUnavailable(get(PROTECTED, alice()));
 
+		assertThat(alchemist.requests()).hasSize(1);
 		assertThat(output).contains("Could not check a login with alchemist-service: java.io.IOException");
 		assertNoSecrets(output);
 	}
