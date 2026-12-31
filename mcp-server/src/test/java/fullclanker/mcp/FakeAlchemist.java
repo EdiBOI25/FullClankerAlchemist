@@ -31,6 +31,10 @@ public class FakeAlchemist implements AutoCloseable {
 			return new Answer(200, "application/json", body);
 		}
 
+		public static Answer problem(int status, String detail) {
+			return new Answer(status, "application/problem+json", "{\"status\":" + status + ",\"detail\":\"" + detail + "\"}");
+		}
+
 	}
 
 	private record Received(String path, Headers headers) {
@@ -152,7 +156,7 @@ public class FakeAlchemist implements AutoCloseable {
 				.findFirst()
 				.orElse(null);
 		if (player == null) {
-			return problem(401, "Invalid or missing credentials");
+			return Answer.problem(401, "Invalid or missing credentials");
 		}
 		if (exchange.getRequestURI().getPath().equals("/auth/me")) {
 			return Answer.json("{\"username\":\"" + player + "\",\"role\":\"USER\"}");
@@ -160,11 +164,7 @@ public class FakeAlchemist implements AutoCloseable {
 		if (exchange.getRequestURI().getPath().equals("/items")) {
 			return Answer.json(items.getOrDefault(player, "[]"));
 		}
-		return problem(404, "Not found");
-	}
-
-	private static Answer problem(int status, String detail) {
-		return new Answer(status, "application/problem+json", "{\"status\":" + status + ",\"detail\":\"" + detail + "\"}");
+		return Answer.problem(404, "Not found");
 	}
 
 	private static String login(HttpExchange exchange) {

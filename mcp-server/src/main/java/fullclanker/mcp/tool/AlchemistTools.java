@@ -3,12 +3,11 @@ package fullclanker.mcp.tool;
 import fullclanker.mcp.dto.ItemDto;
 import fullclanker.mcp.dto.Scope;
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -26,6 +25,9 @@ public class AlchemistTools {
 	/** Transport context key of the caller's username, as stored. */
 	public static final String USERNAME = "username";
 
+	private static final ParameterizedTypeReference<List<ItemDto>> ITEMS = new ParameterizedTypeReference<>() {
+	};
+
 	private static final int MAX_TAG_LENGTH = 30;
 
 	private static final String SCOPE_DESCRIPTION = "\"mine\" (default): the player's own; \"all\": everyone's";
@@ -41,24 +43,17 @@ public class AlchemistTools {
 			Scope "mine" lists the player's collection, "all" every item anyone has discovered. \
 			With tags, lists only the items that have every one of them.""",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false))
-	public List<ItemDto> listItems(
+	public CallToolResult listItems(
 			@McpToolParam(required = false, description = SCOPE_DESCRIPTION) Scope scope,
 			@McpToolParam(required = false, description = "Tag names in English, e.g. [\"hot\"]") List<String> tags,
 			McpTransportContext context) {
-		List<String> tagNames = tags == null ? List.of() : normalizedTags(tags);
-		List<String> values = new ArrayList<>();
-		values.add((scope == null ? Scope.mine : scope).name());
-		values.addAll(tagNames);
-		return client.get()
-				.uri("/items?scope={scope}" + "&tag={tag}".repeat(tagNames.size()), values.toArray())
-				.header(HttpHeaders.AUTHORIZATION, (String) context.get(AUTHORIZATION))
-				.retrieve()
-				// The default error quotes the answer's body, which would end up in the span.
-				.onStatus(status -> !status.isSameCodeAs(HttpStatus.OK), (request, response) -> {
-					throw new IllegalStateException("alchemist-service answered " + response.getStatusCode().value());
-				})
-				.body(new ParameterizedTypeReference<>() {
-				});
+		return ToolCall.run("list_items", context, ITEMS, () -> {
+			List<String> tagNames = tags == null ? List.of() : normalizedTags(tags);
+			List<String> values = new ArrayList<>();
+			values.add((scope == null ? Scope.mine : scope).name());
+			values.addAll(tagNames);
+			return client.get().uri("/items?scope={scope}" + "&tag={tag}".repeat(tagNames.size()), values.toArray());
+		});
 	}
 
 	/** Splits at commas and strips each tag, then requires 1 to 30 characters, like GET /items. */
@@ -68,7 +63,7 @@ public class AlchemistTools {
 				.map(String::strip)
 				.toList();
 		if (normalized.stream().anyMatch(tag -> tag.isEmpty() || tag.length() > MAX_TAG_LENGTH)) {
-			throw new IllegalArgumentException("Each tag must be 1 to " + MAX_TAG_LENGTH + " characters");
+			throw new InvalidToolInputException("Each tag must be 1 to " + MAX_TAG_LENGTH + " characters");
 		}
 		return normalized;
 	}
