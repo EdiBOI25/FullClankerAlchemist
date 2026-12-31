@@ -29,7 +29,7 @@ Versions: Spring Boot 4.2.0, Spring AI 2.1.0, MCP Java SDK 2.2.0. The facts belo
   - Expected failures (400, 401, 404, 429, 502, 503) pass on `alchemist-service`'s own message. An unreachable or too slow `alchemist-service` gives "The game is unavailable, try again later". Anything else gives a fixed message, with the cause only in the log.
   - Tools return their errors instead of throwing: the SDK sends a thrown exception's message, and its cause's, to the client [1].
   - A call without `arguments`, which the MCP spec allows, counts as an empty one; `@McpTool` alone answers it with a `NullPointerException` text [1].
-- **Timeouts:** connect 2 s; read 150 s, because the slowest new pair takes about 122 s (28 s for the vector store, [ADR-0018](0018-rag-qdrant-ollama.md), 90 s for `ai-service` and 4 s to reconnect to it). The login check waits 10 s, so a hanging `alchemist-service` gives a clear error. No retries.
+- **Timeouts:** connect 2 s; read 150 s, because the slowest new pair takes about 122 s (28 s for the vector store, [ADR-0018](0018-rag-qdrant-ollama.md), 90 s for `ai-service` and 4 s to reconnect to it). The login check waits 10 s, so a hanging `alchemist-service` gives a clear error. No retries of our own; the JDK's HTTP client itself sends a GET, never a POST, once more if the connection drops before an answer.
 - **Logs and traces:** one INFO per tool call (tool, username, ok or failed, duration), never the login, the arguments or the search text.
   - Spring's HTTP client span holds the full URL, so an observation convention drops the query string [5].
   - Two loggers stay at INFO, because lower levels print the header (Tomcat's `Http11InputBuffer`) or the whole request (the SDK's `McpSchema`) [1][6].

@@ -33,7 +33,7 @@ Observability and resilience: [ADR-0010](adr/0010-microservices.md).
 |---|---|---|
 | 2500 | `alchemist-service` | yes |
 | 2501 | `ai-service` | no, internal (`alchemist-service` calls it on 2501) |
-| 2502 | `mcp-server` | on 127.0.0.1 only |
+| 2502 | `mcp-server` | planned, on 127.0.0.1 only |
 | 2503 | Zipkin UI | yes, mapped to its internal 9411 |
 | 2504 | Qdrant REST API and dashboard | on 127.0.0.1 only, mapped to its internal 6333 |
 | 2505 | Qdrant gRPC | on 127.0.0.1 only, mapped to its internal 6334 (for IntelliJ runs) |
@@ -69,12 +69,12 @@ ai-service/                   plain folders
     ├── dto/, exception/      request and response records, the generation failure
     ├── config/               AI provider check and client settings
     └── AiApplication
-mcp-server/                   planned, plain folders
-├── Dockerfile, pom.xml
+mcp-server/                   plain folders
+├── pom.xml                   (planned: Dockerfile)
 └── src/main/java/fullclanker/mcp/
-    ├── tool/                 MCP tools that call alchemist-service's REST API
-    ├── dto/                  copies of alchemist's JSON
-    ├── config/               security and login check, MCP transport, RestClient to alchemist-service
+    ├── tool/                 MCP tools that call alchemist-service's REST API, and ToolCall, which every tool runs through
+    ├── dto/, exception/      copies of alchemist's JSON, bad tool input
+    ├── config/               security and login check, MCP transport, RestClients to alchemist-service
     └── McpApplication
 ```
 
@@ -167,7 +167,7 @@ Users arrive in the accounts phase (until then the collection is every item), st
 - Streaming: with `Accept: text/event-stream`, the same path runs through `SendChatMessage.stream` → `ChatAssistant.stream` (Spring AI's streamed call) and answers with server-sent events: `token`s, a `status` per accepted tool call (reported through the `ChatTurn`), `combined`, then `done`, or `error` on a failure. Details: [ADR-0017](adr/0017-chat-streaming.md).
 - Memory: each user's last 20 messages live in `chat_message`. `ChatService` reads and saves them through `FindChatHistory` and `RememberChat` (`ChatHistoryService`), not Spring AI's chat-memory types, and saves the message and reply only after a successful reply, so a failed message stores nothing. `DELETE /chat` clears the caller's messages through `ForgetChat`; `ChatController` lets one chat request per user run at a time (409 otherwise). Details: [ADR-0015](adr/0015-chat-memory-through-ports.md).
 - Search by meaning: `GET /items/search` and the chat's `search_items` tool → `SearchItems` → `ItemSearch` (Ollama embeds the query, Qdrant finds the nearest items). Details: [ADR-0018](adr/0018-rag-qdrant-ollama.md).
-- `mcp-server`: `/mcp` in Spring AI's `STATELESS` mode. Spring Security checks every request's HTTP Basic login with `GET /auth/me`; then `AlchemistTools` (`list_items`, `get_recipes`, `combine`, `search_items`) call `alchemist-service`'s REST API with the same `Authorization` header, so they act as that user. Details: [ADR-0019](adr/0019-mcp-server.md).
+- `mcp-server`: `/mcp` in Spring AI's `STATELESS` mode. Spring Security checks every request's HTTP Basic login with `GET /auth/me`; then `AlchemistTools` (`list_items`; planned: `get_recipes`, `combine`, `search_items`) call `alchemist-service`'s REST API with the same `Authorization` header, so they act as that user. Every tool runs through `ToolCall`, which turns failures into errors the client may read and logs one line per call. Details: [ADR-0019](adr/0019-mcp-server.md).
 
 ## Prompts
 
