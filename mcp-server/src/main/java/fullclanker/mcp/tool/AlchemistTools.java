@@ -2,6 +2,7 @@ package fullclanker.mcp.tool;
 
 import fullclanker.mcp.dto.ItemDto;
 import fullclanker.mcp.dto.Scope;
+import fullclanker.mcp.exception.InvalidToolInputException;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.springframework.ai.mcp.annotation.McpTool;

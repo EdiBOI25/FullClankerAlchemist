@@ -1,5 +1,6 @@
 package fullclanker.mcp.tool;
 
+import fullclanker.mcp.exception.InvalidToolInputException;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.slf4j.Logger;
