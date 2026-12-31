@@ -10,6 +10,7 @@
 	<modules>
 		<module>alchemist-service</module>
 		<module>ai-service</module>
+		<module>mcp-server</module>
 	</modules>
 
 </project>

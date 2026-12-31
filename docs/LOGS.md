@@ -16,9 +16,10 @@
 Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outside a request), logger, message.
 
 ## Following one request
-- The trace id is the part before the `-`. Every log message of that request, in both services, carries it (stack-trace lines don't, so grep shows only an exception's first line):
+- The trace id is the part before the `-`. Every log message of that request, in every service it reaches, carries it (stack-trace lines don't, so grep shows only an exception's first line):
   `docker compose logs alchemist-service ai-service | grep 4bf92f3577b34da6a3ce929d0e0e4736`
-- Zipkin (http://localhost:2503): paste the trace id into the search box to see the request across both services, with timings.
+- Zipkin (http://localhost:2503): paste the trace id into the search box to see the request across the services, with timings.
+- A call from an MCP client starts in `mcp-server`, which passes its trace id on: the same id finds the call in `mcp-server`, `alchemist-service` and, for a new pair, `ai-service`. `mcp-server` isn't in compose yet, so search its Run window or terminal; the `Tool call …` line shows the id.
 - To pick the trace id yourself, send a `traceparent: 00-<32 hex>-<16 hex>-01` header (e.g. in Postman).
 
 ## Lines worth knowing
@@ -45,6 +46,12 @@ Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outs
 | `Item search skipped point <id>: itemId is missing or not a number` (WARN) | a point in the Qdrant index has no numeric `itemId` payload, so it wasn't written by the app (which stores every item's id); search skips it and returns the other matches; the extra point makes Qdrant's count differ from the database's, so the next sync check rebuilds the index without it (unless an item is missing from the index at the same time, which leaves the counts equal) |
 | `… operation failed` (ERROR, with a stack trace, logged by `io.qdrant.client.QdrantClient`) | the Qdrant client's own line for each failed Qdrant call, such as `Collection exists operation failed`; it comes with an `Item index sync failed`, a `New item X not indexed`, a `Similar items skipped` or an `Item search unavailable` WARN; for local runs start Qdrant with `docker compose up -d qdrant ollama ollama-pull` |
 | `[Channel<N>: (qdrant:6334)] Failed to resolve name` (WARN, with a stack trace, logged by `io.grpc.internal.ManagedChannelImpl`) | Qdrant's host name doesn't resolve, in Docker Compose because the `qdrant` container is stopped (local runs use `localhost`, which always resolves); the Qdrant client's gRPC channel retries in the background and logs this each time, starting about a second apart and backing off to 2 minutes apart, until the name resolves again; start it with `docker compose up -d qdrant` |
+| `Tool call list_items from alice (outcome=ok\|failed, duration=… ms)` | one MCP tool call (logged by `mcp-server`); failed means the client got an error: bad input such as a tag that is too long, an error from `alchemist-service`, or one of the two lines below; never the arguments or the login |
+| `Tool call list_items could not reach alchemist-service: …` (WARN) | `alchemist-service` is down, took longer than 150 s or dropped the connection; the client got "The game is unavailable, try again later" |
+| `Tool call list_items failed` (ERROR, with a stack trace) | `alchemist-service` answered something unexpected, such as a 500 or an unreadable body, or the tool has a bug; the client got "Something went wrong, try again later", and the stack trace starts with the cause, never the answer's text |
+| `Could not check a login with alchemist-service: …` (WARN) | `mcp-server` couldn't check a login, because `alchemist-service` is down, took longer than 10 s or answered something unexpected; the request returned 503 |
+| `Tool (list_items) input validation failed: …` (WARN, logged by the MCP library's `ToolInputValidator`) | the arguments don't fit the tool's schema, such as a scope other than `mine` or `all`; the client got the same text, and there is no `Tool call …` line because the tool never ran |
+| `Failed to deserialize message: …` (ERROR, logged by the MCP library's `WebMvcStatelessServerTransport`) | a client sent something that isn't a valid MCP message; the request returned 400; the line can quote the whole message, search text included |
 | `Dropped N spans due to ConnectException` | Zipkin isn't reachable; for local runs start it with `docker compose up -d zipkin` |
 | `[SQLITE_CANTOPEN] Unable to open the database file` | the data folder isn't writable; see [SELF-HOSTING.md](SELF-HOSTING.md) step 3 |
 | `Could not check credentials` | a login or Basic request couldn't look up the user (e.g. the database stayed locked); the request returns 500 |
@@ -52,3 +59,5 @@ Time, level, process id, `[service]`, `[thread]`, `[traceId-spanId]` (blank outs
 
 ## Log levels
 With Docker Compose, add a level to `.env`, e.g. `LOGGING_LEVEL_ROOT=DEBUG` or `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB=DEBUG` (packages only; both services get it), then run `docker compose up -d`. When you raise root or a package, three loggers stay at INFO, because at DEBUG or TRACE they would log passwords: Tomcat's `Http11InputBuffer` and Spring MVC's `ExceptionHandlerExceptionResolver` and `HandlerMethod` (pinned in `application.properties`). Spring AI's `MessageAggregator` is off in `alchemist-service`: its only line, `Aggregation Error` (ERROR), repeats every failed chat stream, which the app already logs as `Chat failed`, `Chat tool failed` or `Chat stream failed`.
+
+`mcp-server` doesn't read `.env`: set the same variables in its run configuration or terminal. It keeps two loggers at INFO: `Http11InputBuffer`, and the MCP library's `McpSchema`, which would log every request whole, search text included.
